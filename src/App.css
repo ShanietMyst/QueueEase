@@ -331,6 +331,12 @@ td small { margin-top: 4px; color: #99a4b3; font-size: 9px; }
 .auth-subtitle { margin: 7px 0 21px; color: #8995a6; font-size: 10px; line-height: 1.6; }
 .form-stack { display: flex; flex-direction: column; gap: 13px; }
 .form-stack input { min-height: 40px; }
+.password-field { display: flex; flex-direction: column; gap: 7px; }
+.password-input-wrap { position: relative; width: 100%; }
+.form-stack .password-input-wrap input { padding-right: 50px; }
+.password-visibility-toggle { position: absolute; top: 50%; right: 4px; width: 40px; height: 40px; min-height: 40px; padding: 0; display: grid; place-items: center; transform: translateY(-50%); border: 0; border-radius: 6px; background: transparent; color: #718099; cursor: pointer; }
+.password-visibility-toggle:hover { background: #f1f4f9; color: #426fc3; }
+.password-visibility-toggle:focus-visible { outline: 2px solid #80a5f2; outline-offset: 1px; }
 .auth-switch { margin: 17px 0 0; color: #8994a4; text-align: center; font-size: 10px; }
 .auth-switch .text-button { margin-left: 3px; font-size: 10px; }
 .preview-notice { margin: 23px 0 17px; padding: 12px 14px; border: 1px solid #e8edf5; border-radius: 8px; background: #f8faff; color: #71809a; font-size: 11px; line-height: 1.6; text-align: center; }
@@ -583,6 +589,27 @@ td small { margin-top: 4px; color: #99a4b3; font-size: 9px; }
 .schedule-admin-list .schedule-row .button { flex: 0 0 auto; }
 .report-bars { max-width: 800px; }
 .appointment-calendar-panel { margin: 0 0 16px; overflow: hidden; }
+.booking-calendar { margin: 0 0 18px; overflow: hidden; }
+.booking-calendar-content { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(230px, .8fr); }
+.booking-calendar .calendar-legend { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 16px; color: #64748b; font-size: 12px; }
+.booking-calendar .calendar-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.booking-calendar .calendar-legend i { width: 10px; height: 10px; display: inline-block; border-radius: 50%; }
+.legend-available { background: #26a269; }
+.legend-full { background: #d94d55; }
+.legend-unavailable { background: #a4acb8; }
+.calendar-day-available { border-color: #9bd5b2; background: #e9f7ef; color: #146b3a; }
+.calendar-day-full { border-color: #efb4b6; background: #fff0f0; color: #a8343c; }
+.calendar-day-unavailable { border-color: #e2e5e9; background: #f3f4f6; color: #707782; }
+.calendar-day-available.calendar-day-selected { border-color: #167645; background: #218a50; color: #fff; }
+.calendar-day-full.calendar-day-selected, .calendar-day-unavailable.calendar-day-selected { border-color: #2458b7; background: #2458b7; color: #fff; }
+.booking-time-slots { margin: 0; padding: 0; border: 0; }
+.booking-time-slots legend { margin-bottom: 8px; color: #2a405e; font-size: 13px; font-weight: 700; }
+.booking-time-slot { min-height: 48px; padding: 8px 0; display: flex; align-items: center; gap: 10px; border-top: 1px solid #e6ebf2; cursor: pointer; }
+.booking-time-slot input { width: 18px; height: 18px; flex: 0 0 auto; accent-color: #2563eb; }
+.booking-time-slot span, .booking-time-slot strong, .booking-time-slot small { display: block; }
+.booking-time-slot strong { color: #334b6b; font-size: 14px; }
+.booking-time-slot small { margin-top: 3px; color: #576b83; font-size: 12px; }
+.booking-instructions { margin: 15px 0; color: #5d6f86; font-size: 13px; line-height: 1.55; }
 .calendar-heading { align-items: flex-start; flex-wrap: wrap; }
 .calendar-heading h2 { font-size: 17px; }
 .calendar-month-controls { display: flex; align-items: center; gap: 10px; }
@@ -639,7 +666,9 @@ td small { margin-top: 4px; color: #99a4b3; font-size: 9px; }
 }
 @media (max-width: 760px) {
   .appointment-calendar-layout { grid-template-columns: 1fr; }
+  .booking-calendar-content { grid-template-columns: 1fr; }
   .calendar-selected-day { border-top: 1px solid #e8edf4; border-left: 0; }
+  .booking-calendar .calendar-selected-day { border-top: 1px solid #e8edf4; border-left: 0; }
 }
 @media (max-width: 600px) {
   .app-content p, .app-content td, .app-content th, .app-content label, .app-content input, .app-content select, .app-content textarea { font-size: 14px; }
@@ -672,4 +701,8 @@ td small { margin-top: 4px; color: #99a4b3; font-size: 9px; }
   .calendar-day-number { font-size: 13px; }
   .calendar-day-count { min-width: 16px; font-size: 9px; }
   .calendar-month-controls { width: 100%; justify-content: space-between; }
+  .booking-calendar .calendar-month-controls { width: auto; }
+  .booking-calendar .calendar-month-controls strong { min-width: 110px; }
+  .booking-calendar .calendar-day { min-height: 48px; font-size: 10px; }
+  .booking-calendar .calendar-day-count { min-width: 0; max-width: 100%; overflow: hidden; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
 }

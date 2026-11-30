@@ -1,8 +1,10 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { supabase, supabaseConfigured } from './lib/supabase'
+import { createCalendarCells, getAvailableTimeSlots, getDateAvailability } from './lib/bookingCalendar'
 import './App.css'
 
 const AUTH_UNAVAILABLE_MESSAGE = 'Online sign-in is not configured for this build.'
+const INVALID_LOGIN_MESSAGE = 'Email address or password is incorrect.'
 
 async function loadQueueEaseUser(authUser) {
   const { data: profile, error: profileError } = await supabase
@@ -47,6 +49,8 @@ const icons = {
   clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   check: <path d="m5 12 4 4L19 6" />,
   arrow: <><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></>,
+  eye: <><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>,
+  eyeOff: <><path d="m3 3 18 18" /><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" /><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a14.6 14.6 0 0 1-3.1 3.8M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7a10.7 10.7 0 0 0 3.2-.5" /></>,
   users: <><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="10" cy="7" r="4" /><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></>,
   ticket: <><path d="M2 9a3 3 0 0 0 0 6v4h20v-4a3 3 0 0 1 0-6V5H2z" /><path d="M13 5v2m0 4v2m0 4v2" /></>,
   home: <><path d="m3 10 9-7 9 7" /><path d="M5 9v12h14V9M9 21v-7h6v7" /></>,
@@ -63,6 +67,18 @@ const icons = {
 
 function Icon({ name, size = 20, className = '' }) {
   return <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icons[name]}</svg>
+}
+
+function PasswordField({ id, label, value, onChange, autoComplete, placeholder }) {
+  const [visible, setVisible] = useState(false)
+
+  return <div className="password-field">
+    <label htmlFor={id}>{label}</label>
+    <div className="password-input-wrap">
+      <input id={id} required minLength="8" maxLength="72" type={visible ? 'text' : 'password'} autoComplete={autoComplete} value={value} onChange={onChange} placeholder={placeholder} />
+      <button type="button" className="password-visibility-toggle" aria-label={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`} aria-pressed={visible} aria-controls={id} onClick={() => setVisible((current) => !current)}><Icon name={visible ? 'eyeOff' : 'eye'} size={17} /></button>
+    </div>
+  </div>
 }
 
 function localDateString(date = new Date()) {
@@ -143,16 +159,18 @@ function Landing({ onAuth, onBook, onMonitor }) {
 }
 
 function AuthDialog({ mode, onClose, onSubmit, busy, error, message, onMode, authAvailable }) {
-  const [values, setValues] = useState({ name: '', email: '', contact_number: '', password: '', confirm: '', identifier: '' })
+  const [values, setValues] = useState({ name: '', email: '', contact_number: '', password: '', confirm: '' })
   const register = mode === 'register'
-  function submit(event) {
+
+  async function submit(event) {
     event.preventDefault()
     if (register && values.password !== values.confirm) return
     if (register) {
-      onSubmit({ ...values, full_name: values.name.trim() })
+      const registered = await onSubmit({ ...values, full_name: values.name.trim() })
+      if (registered) setValues((current) => ({ ...current, password: '', confirm: '' }))
       return
     }
-    onSubmit({ ...values, email: values.identifier.trim() })
+    onSubmit({ ...values, email: values.email.trim() })
   }
   return <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
     <section className="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title">
@@ -161,10 +179,10 @@ function AuthDialog({ mode, onClose, onSubmit, busy, error, message, onMode, aut
       {authAvailable ? <>
         <form className="form-stack" onSubmit={submit}>
           {register && <label>Full name<input required minLength="2" maxLength="120" autoComplete="name" value={values.name} onChange={(e) => setValues({ ...values, name: e.target.value })} placeholder="e.g. Jamie Lee" /></label>}
-          {!register && <label>Email address<input required type="email" autoComplete="username" value={values.identifier} onChange={(e) => setValues({ ...values, identifier: e.target.value })} placeholder="you@example.com" /></label>}
+          {!register && <label>Email address<input required type="email" autoComplete="username" autoCapitalize="none" spellCheck="false" value={values.email} onChange={(e) => setValues({ ...values, email: e.target.value })} placeholder="you@example.com" /></label>}
           {register && <><label>Email address<input required type="email" autoComplete="email" value={values.email} onChange={(e) => setValues({ ...values, email: e.target.value })} placeholder="you@example.com" /></label><label>Mobile number<input required type="tel" autoComplete="tel" value={values.contact_number} onChange={(e) => setValues({ ...values, contact_number: e.target.value })} placeholder="+63 912 345 6789" /></label></>}
-          <label>Password<input required minLength="8" maxLength="72" type="password" autoComplete={register ? 'new-password' : 'current-password'} value={values.password} onChange={(e) => setValues({ ...values, password: e.target.value })} placeholder="At least 8 characters" /></label>
-          {register && <label>Confirm password<input required minLength="8" maxLength="72" type="password" autoComplete="new-password" value={values.confirm} onChange={(e) => setValues({ ...values, confirm: e.target.value })} placeholder="Enter your password again" /></label>}
+          <PasswordField key={register ? 'register-password' : 'login-password'} id={register ? 'register-password' : 'login-password'} label="Password" value={values.password} onChange={(e) => setValues({ ...values, password: e.target.value })} autoComplete={register ? 'new-password' : 'current-password'} placeholder="At least 8 characters" />
+          {register && <PasswordField key="register-confirm-password" id="register-confirm-password" label="Confirm password" value={values.confirm} onChange={(e) => setValues({ ...values, confirm: e.target.value })} autoComplete="new-password" placeholder="Enter your password again" />}
           {register && values.confirm && values.password !== values.confirm && <span className="field-error">Passwords don’t match.</span>}
           {error && <div className="alert alert-error">{error}</div>}
           {message && <div className="success-inline" role="status">{message}</div>}
@@ -280,32 +298,97 @@ function Dashboard({ user, stats, appointments, notifications, onBook, onNavigat
 }
 
 function Booking({ user, onSubmit, busy, error, success, onNavigate }) {
-  const [slots, setSlots] = useState([])
-  const [scheduleError, setScheduleError] = useState('')
-  const [slotsDate, setSlotsDate] = useState('')
-  const [date, setDate] = useState('')
+  const today = manilaDateString()
+  const [month, setMonth] = useState(() => {
+    const [year, monthNumber] = today.split('-').map(Number)
+    return new Date(year, monthNumber - 1, 1)
+  })
+  const [schedules, setSchedules] = useState([])
+  const [availabilityLoading, setAvailabilityLoading] = useState(true)
+  const [availabilityError, setAvailabilityError] = useState('')
+  const [date, setDate] = useState(today)
   const [form, setForm] = useState(() => ({ full_name: user.full_name || user.name || '', contact_number: user.contact_number || '', email: user.email || '', purpose: '', time_slot: '', notes: '' }))
+
   useEffect(() => {
     let active = true
-    if (!date) return () => { active = false }
-    setSlots([])
-    setSlotsDate('')
-    setScheduleError('')
-    requireSessionFor(user.id).then(() => supabase.rpc('get_available_slots', { p_service_date: date })).then(({ data, error }) => {
-      if (error) throw error
-      if (active) { setSlots((data || []).filter((slot) => slot.remaining > 0)); setSlotsDate(date) }
-    }).catch((err) => { if (active) { setSlots([]); setSlotsDate(date); setScheduleError(err.message) } })
+    async function loadAvailability() {
+      setAvailabilityLoading(true)
+      setAvailabilityError('')
+      try {
+        await requireSessionFor(user.id)
+        const { data, error: requestError } = await supabase.rpc('get_available_slots', { p_service_date: null })
+        if (requestError) throw requestError
+        if (active) setSchedules(data || [])
+      } catch (requestError) {
+        if (active) {
+          setSchedules([])
+          setAvailabilityError(requestError.message)
+        }
+      } finally {
+        if (active) setAvailabilityLoading(false)
+      }
+    }
+    void loadAvailability()
     return () => { active = false }
-  }, [date, user.id])
-  const minDate = manilaDateString()
+  }, [month, user.id])
+
+  const year = month.getFullYear()
+  const monthIndex = month.getMonth()
+  const monthTitle = month.toLocaleDateString([], { month: 'long', year: 'numeric' })
+  const calendarCells = createCalendarCells(year, monthIndex)
+  const selectedAvailability = getDateAvailability(schedules, date)
+  const selectedSlots = getAvailableTimeSlots(schedules, date)
+  const selectedDateTitle = date
+    ? new Date(`${date}T12:00:00`).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
+    : 'Select a date'
+  function changeMonth(offset) {
+    setMonth(new Date(year, monthIndex + offset, 1))
+    setDate('')
+    setForm((current) => ({ ...current, time_slot: '' }))
+  }
+
+  function selectDate(nextDate) {
+    setDate(nextDate)
+    setForm((current) => ({ ...current, time_slot: '' }))
+  }
+
   return <div className="app-content narrow-content"><div className="back-link" role="button" tabIndex="0" onClick={() => onNavigate('dashboard')}><span>←</span> Back to dashboard</div><div className="page-heading"><div><span className="mini-label">MAKE IT OFFICIAL</span><h1>Book an appointment</h1><p>Choose your preferred date and time. We’ll take it from there.</p></div></div>
     {success ? <section className="success-card"><span className="success-check"><Icon name="check" size={27} /></span><span className="mini-label">REQUEST RECEIVED</span><h2>You’re on your way.</h2><p>Your appointment request has been submitted. We’ll let you know when it’s confirmed.</p><button className="button button-primary" onClick={() => onNavigate('appointments')}>View my appointments <Icon name="arrow" size={16} /></button></section> :
-      <form className="panel booking-form" onSubmit={(e) => { e.preventDefault(); onSubmit({ ...form, appointment_date: date }) }}>
+      <form className="panel booking-form" onSubmit={(event) => { event.preventDefault(); if (date && form.time_slot) onSubmit({ ...form, appointment_date: date }) }}>
         <div className="form-section-title"><span>01</span><div><h2>Your details</h2><p>So we know who to expect.</p></div></div>
         <div className="form-grid"><label>Full name<input required minLength="2" maxLength="120" value={form.full_name} readOnly /></label><label>Contact number<input required type="tel" maxLength="30" value={form.contact_number} readOnly placeholder="+63 912 345 6789" /></label><label className="form-wide">Email address<input required type="email" maxLength="190" value={form.email} readOnly /></label></div>
-        <div className="form-section-title form-section-spaced"><span>02</span><div><h2>Pick a time that works</h2><p>Slots are subject to daily availability.</p></div></div>
-        <div className="form-grid"><label>Appointment purpose<input required minLength="2" maxLength="160" value={form.purpose} onChange={(e) => setForm({ ...form, purpose: e.target.value })} placeholder="What can we help you with?" /></label><label>Preferred date<input required type="date" min={minDate} value={date} onChange={(e) => { setDate(e.target.value); setSlots([]); setSlotsDate(''); setScheduleError(''); setForm({ ...form, time_slot: '' }) }} /></label><label className="form-wide">Available time slot<select required disabled={!date || !slots.length || slotsDate !== date} value={form.time_slot} onChange={(e) => setForm({ ...form, time_slot: e.target.value })}><option value="">{date ? 'Choose an available slot' : 'Select a date first'}</option>{slots.map((slot) => <option value={slot.time_slot} key={slot.time_slot}>{slot.time_slot} · {slot.remaining} spots left</option>)}</select>{scheduleError && <span className="field-error">{scheduleError}</span>}{date && slotsDate === date && !scheduleError && !slots.length && <span className="field-help">No available time slots on this date.</span>}</label><label className="form-wide">Additional notes <span className="optional">(optional)</span><textarea rows="3" maxLength="1000" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Anything else we should know?" /></label></div>
-        {error && <div className="alert alert-error">{error}</div>}<div className="form-footer"><span><Icon name="shield" size={16} /> Your details are kept private.</span><button className="button button-primary" disabled={busy || !slots.length}>{busy ? 'Submitting…' : 'Request appointment'} <Icon name="arrow" size={17} /></button></div>
+        <div className="form-section-title form-section-spaced"><span>02</span><div><h2>Choose a date and time</h2><p>Select a date to see the available appointment times.</p></div></div>
+        <section className="booking-calendar panel" aria-label="Appointment availability calendar">
+          <div className="panel-heading calendar-heading"><div><h2>Monthly availability</h2><p>Availability is provided by the clinic schedule.</p></div><div className="calendar-month-controls"><button type="button" className="button button-outline button-small" aria-label="Previous month" onClick={() => changeMonth(-1)}>‹</button><strong aria-live="polite">{monthTitle}</strong><button type="button" className="button button-outline button-small" aria-label="Next month" onClick={() => changeMonth(1)}>›</button></div></div>
+          <div className="calendar-legend" aria-label="Availability key"><span><i className="legend-available" />Available</span><span><i className="legend-full" />Fully booked</span><span><i className="legend-unavailable" />No available times</span></div>
+          <div className="booking-calendar-content">
+            <div className="calendar-month-grid">
+              <div className="calendar-weekdays" aria-hidden="true">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((weekday) => <span key={weekday}>{weekday}</span>)}</div>
+              <div className="calendar-days">{calendarCells.map((day, index) => {
+                if (!day) return <span className="calendar-day calendar-day-empty" key={`empty-${index}`} aria-hidden="true" />
+                const dayDate = new Date(year, monthIndex, day)
+                const dateKey = localDateString(dayDate)
+                const availability = getDateAvailability(schedules, dateKey)
+                const isToday = dateKey === today
+                const isPast = dateKey < today
+                const statusLabel = availability === 'available' ? 'available' : availability === 'full' ? 'fully booked' : 'no available times'
+                const statusText = availability === 'available'
+                  ? `${getAvailableTimeSlots(schedules, dateKey).length} slots`
+                  : availability === 'full' ? 'Full' : '—'
+                return <button type="button" key={dateKey} disabled={availabilityLoading || isPast} className={`calendar-day calendar-day-${availability} ${dateKey === date ? 'calendar-day-selected' : ''} ${isToday ? 'calendar-day-today' : ''}`} aria-label={`${dayDate.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}, ${statusLabel}`} aria-pressed={dateKey === date} aria-current={isToday ? 'date' : undefined} onClick={() => selectDate(dateKey)}><span className="calendar-day-number">{day}</span><span className="calendar-day-count">{statusText}</span></button>
+              })}</div>
+              {availabilityLoading && <div className="empty-state compact"><span className="loader" />Loading appointment availability…</div>}
+              {availabilityError && <div className="alert alert-error" role="alert">Availability could not be loaded: {availabilityError}</div>}
+            </div>
+            <aside className="calendar-selected-day" aria-live="polite">
+              <h3>{selectedDateTitle}</h3>
+              {!date ? <p>Select a date on the calendar to see its times.</p> : availabilityLoading ? <p>Loading available times…</p> : availabilityError ? <p>Available times are unavailable until the schedule can be loaded.</p> : selectedSlots.length ? <fieldset className="booking-time-slots"><legend>Available time slots</legend>{selectedSlots.map((slot) => <label className="booking-time-slot" key={`${slot.schedule_id}-${slot.time_slot}`}><input type="radio" name="time_slot" required value={slot.time_slot} checked={form.time_slot === slot.time_slot} onChange={(event) => setForm((current) => ({ ...current, time_slot: event.target.value }))} /><span><strong>{slot.time_slot}</strong><small>{slot.remaining} {Number(slot.remaining) === 1 ? 'space' : 'spaces'} remaining</small></span></label>)}</fieldset> : <p>{selectedAvailability === 'full' ? 'All listed times are fully booked. Choose another date.' : 'No available appointment times are listed for this date. Choose another date or contact the clinic.'}</p>}
+            </aside>
+          </div>
+        </section>
+        <div className="form-grid booking-details-grid"><label>Appointment purpose<input required minLength="2" maxLength="160" value={form.purpose} onChange={(event) => setForm({ ...form, purpose: event.target.value })} placeholder="What can we help you with?" /></label><label>Selected date<input readOnly value={date} placeholder="Choose a date above" /></label><label className="form-wide">Additional notes <span className="optional">(optional)</span><textarea rows="3" maxLength="1000" value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} placeholder="Anything else we should know?" /></label></div>
+        <p className="booking-instructions">Choose an available date and time before submitting. Your request will appear in My Appointments while it awaits review.</p>
+        {error && <div className="alert alert-error" role="alert">{error}</div>}<div className="form-footer"><span><Icon name="shield" size={16} /> Your details are kept private.</span><button className="button button-primary" disabled={busy || availabilityLoading || !date || !form.time_slot || !selectedSlots.some((slot) => slot.time_slot === form.time_slot)}>{busy ? 'Submitting…' : 'Request appointment'} <Icon name="arrow" size={17} /></button></div>
       </form>}
   </div>
 }
@@ -454,6 +537,8 @@ function App() {
   const [toast, setToast] = useState('')
   const authUserId = useRef(null)
   const authRevision = useRef(0)
+  const signupSessionPending = useRef(false)
+  const signupSessionUserId = useRef(null)
 
   const loadUserData = useCallback(async (quiet = false) => {
     if (!user || user.role !== 'patient' || !authReady || !supabase) return
@@ -740,6 +825,15 @@ function App() {
     }
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (signupSessionPending.current && session?.user) {
+        signupSessionUserId.current = session.user.id
+        return
+      }
+      if (event === 'SIGNED_IN' && session?.user.id === signupSessionUserId.current) return
+      if (event === 'SIGNED_OUT') {
+        signupSessionPending.current = false
+        signupSessionUserId.current = null
+      }
       // Defer Supabase queries until after the Auth callback returns to avoid
       // holding the client's internal auth lock while loading the profile.
       pendingTimer = window.setTimeout(() => { void applyAuthState(event, session) }, 0)
@@ -788,6 +882,7 @@ function App() {
     try {
       if (!supabase) throw new Error(AUTH_UNAVAILABLE_MESSAGE)
       if (authMode === 'register') {
+        signupSessionPending.current = true
         const redirectTo = new URL(import.meta.env.BASE_URL, window.location.origin).toString()
         const { data, error } = await supabase.auth.signUp({
           email: values.email.trim().toLowerCase(),
@@ -801,12 +896,17 @@ function App() {
           },
         })
         if (error) throw error
-        if (!data.session) {
-          setAuthMessage('Account created. Check your email to confirm your address, then log in to QueueEase.')
-          return
+        if (data.session) {
+          const { error: signOutError } = await supabase.auth.signOut({ scope: 'local' })
+          if (signOutError) throw signOutError
+          const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+          if (sessionError) throw sessionError
+          if (session) throw new Error('The signup session could not be cleared.')
         }
-        setAuthMode('')
-        setPage('book')
+        signupSessionPending.current = false
+        setAuthMessage('Account created successfully. Please log in to continue.')
+        setAuthMode('login')
+        return true
       } else {
         const { error } = await supabase.auth.signInWithPassword({
           email: values.email.trim().toLowerCase(),
@@ -816,7 +916,33 @@ function App() {
         setAuthMode('')
         setPage('dashboard')
       }
-    } catch (error) { setAuthError(error.message) } finally { setBusy(false) }
+    } catch (error) {
+      if (authMode === 'register' && signupSessionPending.current && supabase) {
+        try {
+          const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+          if (sessionError) throw sessionError
+          if (session) {
+            const { error: signOutError } = await supabase.auth.signOut({ scope: 'local' })
+            if (signOutError) throw signOutError
+          }
+          signupSessionPending.current = false
+        } catch {
+          setAuthError('The signup session could not be cleared safely. Please try again before signing in.')
+          return
+        }
+      }
+      if (authMode !== 'register' && (error?.status === 400 || error?.status === 401 || error?.context?.status === 401)) {
+        setAuthError(INVALID_LOGIN_MESSAGE)
+      } else if (authMode !== 'register' && (error?.status === 429 || error?.context?.status === 429)) {
+        setAuthError('Sign-in is temporarily unavailable. Please wait and try again.')
+      } else if (authMode === 'register') {
+        setAuthError('Account creation could not be completed. Please check your details and try again.')
+      } else {
+        setAuthError(error?.message || 'Authentication could not be completed.')
+      }
+    } finally {
+      setBusy(false)
+    }
   }
   async function logout() {
     try {
@@ -906,7 +1032,11 @@ function App() {
         setToast('Profile updated.')
       }
     }
-    catch (error) { setPageError(error.message) } finally { setBusy(false) }
+    catch (error) {
+      setPageError(error?.code === '23505'
+        ? 'That mobile number is already associated with an account. Please use a different number.'
+        : error.message)
+    } finally { setBusy(false) }
   }
   async function changePassword(payload) {
     setBusy(true); setPageError('')

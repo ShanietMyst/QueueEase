@@ -1,0 +1,5 @@
+[functions.login-with-mobile]
+# DEFERRED: retain this function configuration for a separately approved future deployment.
+# Login uses the password inside the request body; callers do not have a user JWT yet.
+# The function performs its own origin, input, rate-limit, and credential checks.
+verify_jwt = false
