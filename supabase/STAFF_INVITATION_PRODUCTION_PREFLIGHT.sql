@@ -160,4 +160,3 @@ union all select 'public.notifications',count(*),md5(coalesce(string_agg(id::tex
 union all select 'public.staff_department_assignments',count(*),md5(coalesce(string_agg(concat_ws('|',user_id::text,department_id::text,can_check_in::text,can_verify_priority::text,can_manage_queue::text,is_active::text),E'\n' order by user_id,department_id),'')) from public.staff_department_assignments
 order by relation;
 rollback;
-

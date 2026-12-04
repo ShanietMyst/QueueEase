@@ -1,6 +1,6 @@
 # QueueEase RPC contract and hosted mismatch report
 
-**Review date:** 2026-12-03 (Asia/Taipei)  
+**Review date:** 2026-12-03 (Asia/Taipei)
 **Scope:** RPCs called by `src/demo/LiveApp.jsx` through `src/lib/integration/supabaseAdapters.js`, plus the `admin-invite-staff` Edge Function. `src/App.jsx` is a legacy/inactive app and is not mounted by `src/main.jsx`.
 
 ## Findings

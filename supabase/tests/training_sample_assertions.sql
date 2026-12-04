@@ -38,4 +38,3 @@ do $$ declare v jsonb; begin
  v:=public.get_patient_booking_catalog();
  if not exists(select 1 from jsonb_array_elements(v->'departments') d where d->>'name'='Laboratory Services' and d->>'description' like 'TRAINING SAMPLE%') then raise exception 'TRAINING SAMPLE patient department catalog missing'; end if;
 end $$;
-

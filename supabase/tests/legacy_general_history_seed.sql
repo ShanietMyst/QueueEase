@@ -12,4 +12,3 @@ with s as (
 insert into public.queue_records(appointment_id,queue_number,queue_number_int,service_date,service_name,queue_date,status)
 select a.id,'Q-777',777,s.service_date,'General',s.service_date,'Completed'
 from a join s on s.id=a.schedule_id;
-

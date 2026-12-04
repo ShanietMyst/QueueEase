@@ -1,7 +1,7 @@
 # QueueEase Verified System Facts
 
-**Audit date:** 2026-11-29 (Asia/Taipei)  
-**Audit scope:** Read-only review of repository documentation, frontend source, tracked Supabase SQL, staged SQL drafts, deployment workflow, and the hosted Supabase inspection results supplied in the task (inspection date: November 29, 2026). The hosted results are attributed to that supplied inspection; this session did not independently reconnect to Supabase.  
+**Audit date:** 2026-11-29 (Asia/Taipei)
+**Audit scope:** Read-only review of repository documentation, frontend source, tracked Supabase SQL, staged SQL drafts, deployment workflow, and the hosted Supabase inspection results supplied in the task (inspection date: November 29, 2026). The hosted results are attributed to that supplied inspection; this session did not independently reconnect to Supabase.
 **Evidence rule:** “Live-verified” refers only to facts explicitly present in the supplied hosted inspection summary. “Source-verified” refers to repository code or SQL and does not by itself prove deployment. No patient rows, credentials, or personal data are included.
 
 ## A. System overview

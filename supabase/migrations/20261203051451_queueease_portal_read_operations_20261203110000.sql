@@ -47,4 +47,3 @@ revoke all on function public.admin_portal_snapshot() from public,anon,authentic
 grant execute on function public.admin_portal_snapshot() to authenticated;
 
 commit;
-

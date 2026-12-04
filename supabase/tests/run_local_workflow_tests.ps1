@@ -155,6 +155,3 @@ try {
 finally {
   if ($dockerEngineReady -and $containerCreated) { docker rm -f $container 2>$null | Out-Null }
 }
-
-
-

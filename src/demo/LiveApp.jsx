@@ -689,5 +689,3 @@ function PublicLiveDisplay() {
 }
 function ErrorPanel({ error, retry }) { return <Panel title="Unable to load data"><p role="alert">{error}</p><Button variant="outline" onClick={retry}>Retry</Button></Panel> }
 function LiveStat({ label, value }) { return <article className="stat-card"><span className="stat-icon stat-blue"><Icon name="info" /></span><div><small>{label}</small><strong>{value}</strong></div></article> }
-
-

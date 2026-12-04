@@ -152,4 +152,3 @@ select '00000000-0000-4000-8000-000000000001','administrator','training_sample_a
 where not exists(select 1 from public.activity_logs where actor_type='administrator' and actor_id='00000000-0000-4000-8000-000000000001' and action='training_sample_announcement_published' and details->>'training_sample'='true');
 
 commit;
-
