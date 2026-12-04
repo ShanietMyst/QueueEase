@@ -1,98 +1,124 @@
 # QueueEase Supabase operations
 
-This guide documents a separate instructor/development Supabase project for the React/Vite application. Do not use these instructions to modify the existing production project.
+## Current local application and migration path
 
-## Requirements
+The active React entry point (`src/ActiveApp.jsx`) defaults to Supabase-backed `LiveApp`; browser demo mode is opt-in. Local migration filenames have been reconciled to supplied remote versions where the remote migration name explicitly identifies the original local migration. The current local files, sorted in execution order, are:
 
-- A new Supabase project with PostgreSQL and Supabase Auth.
-- Node.js/npm for the frontend.
-- Supabase CLI and Docker Desktop if using the local Supabase stack. The repository contains migration files but does not currently include a `supabase/config.toml`.
-- A separate GitHub repository checkout/branch for instructor work.
+1. `20261115163846_queueease_initial_schema_20261115154936.sql`
+2. `20261115174955_queueease_phase_b_user_operations_20261116013759.sql`
+3. `20261116011513_queueease_admin_operations_20261116085254.sql`
+4. `20261203051316_queueease_patient_booking_calendar_20261202120000.sql`
+5. `20261203051332_queueease_checkin_manila_time_20261202130000.sql`
+6. `20261203051422_queueease_department_checkin_workflows_20261203100000.sql`
+7. `20261203051451_queueease_portal_read_operations_20261203110000.sql`
+8. `20261203051541_queueease_patient_live_queue_20261203120000.sql`
+9. `20261203051603_queueease_training_catalog_descriptions_20261203130000.sql`
+10. `20261203051628_queueease_admin_queue_snapshot_activity_20261203140000.sql`
+11. `20261203051652_queueease_snapshot_scope_corrections_20261203150000.sql`
+12. `20261203051717_queueease_staff_account_management_20261203160000.sql`
+13. `20261203051757_queueease_patient_appointment_history_20261203170000.sql`
+14. `20261203154136_queueease_revoke_legacy_staff_role_rpc.sql`
+15. `20261203180000_queueease_admin_staff_invitation_workflow.sql` (not applied remotely)
+16. `20261204100000_queueease_admin_staff_inventory_filter_forward.sql` (new forward-only local correction; not applied remotely)
 
-The SQL relies on Supabase-provided objects such as `auth.users`, the `auth.uid()` helper, and the `anon` and `authenticated` database roles. The migrations define the QueueEase application schema, functions, policies, triggers, and grants.
+The supplied remote history has an additional applied `20261203051949_queueease_admin_snapshot_staff_role_filter` entry between local items 13 and 14, but no source file was recovered. Do not recreate or label any local file as that original migration. The new item 16 is a separately named, forward-only correction: on a fresh local chain it changes only the `admin_portal_snapshot().staff` predicate to active `role='staff'`; when run against the verified hosted definition it verifies the filter and leaves the function body unchanged. It verifies that CREATE OR REPLACE retained the original ACL and does not change permissions. It is not proof of the remote-only migration's original SQL and does not resolve the missing-history CLI discrepancy. Do not use migration repair, placeholder files, or `--include-all` to bypass that discrepancy. The directory remains blocked for a production CLI dry-run until the missing remote version is reconciled from an authoritative source or an approved migration-history strategy is established.
 
-## Auth configuration
+The local patient-terminology SQL is preserved outside the CLI migration directory at `supabase/drafts/20261116083223_queueease_patient_terminology_history_gap_review_only.sql`. Its version is absent from remote history. It changes only `public.get_available_slots(date)`. The local Phase B version says “student”; the terminology draft changes that to “patient” and changes the past-date message to mention the QueueEase timezone. The later booking-calendar migration replaces the same function, retains the patient wording, but uses a different past-date message and adds published-period/capacity behavior. Replaying the terminology file after that later migration would regress the function, so do not put it back into `supabase/migrations/` or apply it as-is. The exact current hosted `get_available_slots(date)` definition still needs read-only comparison before this history discrepancy can be closed. Other files under `supabase/drafts/` are an alternative historical migration design; **do not combine them with this chain**.
 
-In the new Supabase project, configure:
+The local hotfix uses the verified remote version/name `20261203154136_queueease_revoke_legacy_staff_role_rpc`. It retains the function and user rows while revoking EXECUTE from PUBLIC/anon/authenticated/service_role. Version/name correspondence does not prove its SQL body matches the applied remote artifact. Staff deactivation remains in `admin_set_staff_account_active`; the frontend does not call the legacy role RPC.
 
-1. Enable email/password sign-up in **Authentication → Providers → Email**.
-2. Require email confirmation. The frontend reports that the user should confirm their email before logging in.
-3. Set **Authentication → URL Configuration → Site URL** to the deployed site URL, normally `https://shanietmyst.github.io/QueueEase/`.
-4. Add redirect URLs for local development and Pages, such as:
-   - `http://localhost:5173/**`
-   - `http://127.0.0.1:5173/**`
-   - `https://shanietmyst.github.io/QueueEase/**`
-5. Configure an SMTP provider if the project needs dependable confirmation email delivery outside Supabase’s default email service limits.
+The locally corresponding portal and admin snapshot files (remote versions `20261203051451` and `20261203051628`) create/refine the no-argument `admin_portal_snapshot()` used by the UI. Local snapshot-scope file `20261203051652` corresponds to original local source `20261203150000`; it scopes staff appointment snapshots to confirmed appointments and adds a multi-department projection to legacy `public_queue_snapshot()` while preserving its old fields. The separately named local forward correction at item 16 aligns fresh local installs with the verified active-staff-only inventory behavior without claiming to recover the remote-only migration.
 
-The app’s sign-up call sends `full_name` and `contact_number` as Auth user metadata and sets `emailRedirectTo` from the current Vite base URL. A database Auth trigger validates those fields and creates the QueueEase profile. Confirm that the selected site/redirect URLs cover the local and deployed paths.
+Remote version `20261203051717` (local source suffix `20261203160000`) adds an administrator-only account inventory and staff account activation RPC. It preserves assignment rows when a staff role is removed or an account is deactivated; deactivation suspends assignments, and reactivation does not restore department access. It creates no departments, services, staff identities, or hospital policy data. Its preflight requires the exact local account, assignment, activity, and authorization helpers.
 
-## Frontend environment and GitHub Actions
+Remote version `20261203051757` (local source suffix `20261203170000`) adds `patient_appointment_history()`, an authenticated, no-argument history projection that derives ownership from `auth.uid()` and follows only the existing appointment-to-schedule-to-service/department relationships. Historical rows without those links remain unassigned in the result; this migration does not backfill them. Queue number/status are included only for a queue row linked to the patient's own appointment.
 
-For local development, create an untracked `.env.local` in the repository root:
+The `admin-invite-staff` Edge Function accepts only a staged invitation UUID. The authenticated administrator stages name, normalized email, contact, department, and explicit department permissions before Auth is called. The function validates the JWT and active administrator, then sends the Auth invitation with the service key held only in Edge Function secrets. Service-role-only RPCs associate the newly invited Auth identity with the staged request and atomically set its staff role and department assignment. The helper checks the invitation ledger after an Auth timeout/unexpected response and after activation errors; it does not claim success or safe retry unless the current ledger state is verified. Failed activation remains retryable as an invitation; an email conflict does not change an existing account. The former `admin_set_staff_role` RPC is revoked from API roles and fails closed. Configure the Auth Site URL and invitation email template before deployment.
 
-```env
-VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
-VITE_SUPABASE_PUBLISHABLE_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
+The department migration defines the structure but does not populate a real hospital catalog. Fixture departments/services in `supabase/tests/` are isolated test data. Any training catalog must remain labeled as training data and must not be treated as approved hospital configuration.
+
+### Staff account migration review and verification
+
+`20261203051717_queueease_staff_account_management_20261203160000.sql` and `20261203180000_queueease_admin_staff_invitation_workflow.sql` are additive with respect to patient, appointment, queue, and assignment records. The latter adds a staged invitation ledger, closes the patient-to-staff promotion RPC, and replaces assignment upsert logic with an audited before/after record. Auth invitation identities are inserted as inactive `user` profiles. Staff role activation and the department assignment occur only after trusted Auth values show both confirmed email and a non-empty password; the trigger performs those database changes atomically. A failed activation rolls back that Auth update and remains retryable. A token lease serializes send attempts; row locking orders the send claim against cancellation, and a failed Auth request releases only its own claim. Deactivation suspends assignments without deleting them; reactivation does not automatically restore assignments. The migration also changes the existing `staff_department_assignments.user_id` FK from `ON DELETE CASCADE` to `ON DELETE RESTRICT` and makes invitation identity history restrictive. Do not roll back by deleting invitation or activity history or by restoring dangerous cascade behavior.
+
+The isolated SQL suite checks RPC signatures/grants, rejection of patient role promotion, inactive pending identities, email-only non-activation, confirmed-email-plus-password activation, department permission assignment, idempotent retry, cancellation state, deactivation, restricted hard deletion, preserved invitation/assignment history, and audit rows. Edge send/cancel and recovery behavior has mocked tests only. Do not send a real invitation or claim email delivery works without the separate live email configuration and approved test identity.
+
+Read-only hosted verification queries for this migration:
+
+```sql
+select p.proname, pg_catalog.pg_get_function_identity_arguments(p.oid) as arguments,
+       r.rolname as owner, p.prosecdef as security_definer, p.proconfig, p.proacl
+from pg_catalog.pg_proc p
+join pg_catalog.pg_namespace n on n.oid=p.pronamespace
+join pg_catalog.pg_roles r on r.oid=p.proowner
+where n.nspname='public'
+  and p.proname in ('admin_staff_accounts','admin_set_staff_account_active','admin_set_staff_role',
+    'admin_stage_staff_invitation','admin_staff_invitation_details','admin_cancel_staff_invitation',
+    'admin_claim_staff_invitation','admin_release_staff_invitation_claim',
+    'admin_process_staff_invitation','admin_assign_department_staff')
+order by p.proname;
+
+select status, count(*) as staff_invitation_requests
+from public.staff_invitation_requests group by status order by status;
+
+select conname, pg_catalog.pg_get_constraintdef(oid) as definition
+from pg_catalog.pg_constraint
+where conrelid='public.staff_invitation_requests'::regclass and contype='f'
+order by conname;
+
+select has_function_privilege('authenticated','public.admin_set_staff_role(uuid,boolean)','EXECUTE') as authenticated_can_promote,
+       has_function_privilege('service_role','public.admin_process_staff_invitation(uuid,uuid,uuid)','EXECUTE') as edge_can_activate;
+
+select role, is_active, count(*) as accounts
+from public.users where role in ('user','staff') group by role,is_active order by role,is_active;
+
+select is_active, count(*) as assignments
+from public.staff_department_assignments group by is_active order by is_active;
+
+select count(*) as general_rows,
+       count(*) filter (where department_id is null and service_id is null) as unassigned_general_rows,
+       count(distinct id) as distinct_ids,
+       count(distinct (service_date,service_name,queue_number_int)) as distinct_numbers
+from public.queue_records where service_name='General';
+
+select count(*) as appointments,
+       count(distinct id) as distinct_appointment_ids,
+       count(*) filter (where status='Pending') as pending,
+       count(*) filter (where status='Confirmed') as confirmed
+from public.appointments;
 ```
 
-Do not commit real values. The publishable key is intended for browser use; a Supabase service-role/secret key and database password are privileged and must never be placed in frontend code or Vite variables.
+Compare these results with the saved pre-migration baseline. Do not expect a fixed account or assignment count on a live hospital project. The General queue query should show that existing legacy rows remain unassigned; compare their IDs and queue numbers against the baseline, not only aggregate counts.
 
-For GitHub Pages, add the same two names as **Actions repository variables** under **Settings → Secrets and variables → Actions → Variables**. The workflow reads them from `vars.VITE_SUPABASE_URL` and `vars.VITE_SUPABASE_PUBLISHABLE_KEY` and fails the build if either is missing. Set **Pages → Source** to **GitHub Actions**.
+Run local SQL validation after starting Docker Desktop's Linux engine:
 
-Local frontend commands:
-
-```sh
-npm ci
-npm run dev
-npm run lint
-npm run build
-npm run build -- --mode github-pages
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\supabase\tests\run_local_workflow_tests.ps1
 ```
 
-The Pages build uses `/QueueEase/` as its base path. GitHub Actions uses Node.js 22, `npm ci`, and `npm run build -- --mode github-pages`.
+Before any hosted mutation, complete the read-only history/catalog baseline below, compare every migration precondition and data-preservation check, and obtain explicit deployment approval. If the project is linked, these CLI commands inspect the migration list and show the planned push without applying it:
 
-## Database migration sequence
-
-The three files in `supabase/migrations/` are exact SQL copies of the three applied statements stored in the live `supabase_migrations.schema_migrations` history, in version order:
-
-1. [Initial schema](migrations/20261115163846_queueease_initial_schema_20261115154936.sql)
-2. [Phase B user operations](migrations/20261115174955_queueease_phase_b_user_operations_20261116013759.sql)
-3. [Administrator operations](migrations/20261116011513_queueease_admin_operations_20261116085254.sql)
-
-The historical SQL statements contain comments that say the first and second migrations were not applied and the third is a local draft. Those comments are preserved in these exact-source copies. They are stale: the live migration history records all three versions as applied. Use the history/version list above as the source for application state, not those comment lines.
-
-The local patient-terminology file is unapplied and is intentionally excluded. It changes the available-slots error message from “student” to “patient”; production still has the “student” message.
-
-### Apply to a separate new project
-
-Only apply this sequence to a newly created, separate project intended for instructor reproduction. Do not link the CLI to the existing QueueEase production project.
-
-From the repository root, initialize the CLI configuration if needed, authenticate, link the new project, preview, then apply:
-
-```sh
-npx supabase init
-npx supabase login
-npx supabase link --project-ref YOUR_NEW_PROJECT_REF
-npx supabase db push --dry-run
-npx supabase db push
+```powershell
+npx.cmd supabase migration list --remote
+npx.cmd supabase db push --dry-run --remote
 ```
 
-Review the dry-run target and pending migration order before applying. The database password may be requested interactively; do not save it in the repository. For local-only database testing, use `npx supabase start` and `npx supabase db reset` only with the local stack. A linked/remote reset is destructive and is not part of this setup guide.
+Do not run `npx.cmd supabase db push --remote` until local SQL validation, remote preflight, ordered migration review, and explicit approval are complete. No migration has been applied to the hosted project by this work.
 
-No seed SQL or administrator account is included. The first administrator is provisioned manually after creating a normal Auth account, as described below. The migration files have not been replay-tested as part of this documentation task.
+These procedures are for the local initial schema file `supabase/migrations/20261115163846_queueease_initial_schema_20261115154936.sql` (remote version `20261115163846`). Do not run them until the migration has been approved and applied. Use the Supabase Dashboard SQL Editor as the project owner; never put a database owner credential or Supabase `service_role` key in the frontend.
 
-## First administrator provisioning
+## Provision the first administrator once
 
-1. Register a normal QueueEase account through the frontend and confirm its email.
-2. In **Authentication → Users**, verify the intended account and copy its exact UUID.
-3. In the new project’s SQL Editor, replace the all-zero placeholder below with that UUID and run the complete block once as the project owner. It fails if the account is absent, anonymous, unconfirmed, banned, missing an active normal QueueEase profile, or if an active administrator already exists.
+1. Create a normal QueueEase Auth account through the approved signup flow. Confirm its email, full name, and mobile number are correct.
+2. In **Authentication → Users**, copy the account's exact UUID. Confirm it is the intended person and that it is not banned. Do not use an email-only lookup or a UUID supplied by a browser request.
+3. Replace `00000000-0000-0000-0000-000000000000` below with that exact UUID, then execute the complete block once in SQL Editor. It refuses to proceed if the Auth identity is absent, anonymous, banned, missing its QueueEase profile, inactive, or if any active administrator already exists. Its transaction-scoped advisory lock prevents two simultaneous initial provisioning attempts.
 
 ```sql
 begin;
 select pg_advisory_xact_lock(hashtextextended('queueease:first-admin-provisioning', 0));
 do $provision_first_admin$
 declare
-  target_id constant uuid := '00000000-0000-0000-0000-000000000000'; -- replace with the verified Auth UUID
+  target_id constant uuid := '00000000-0000-0000-0000-000000000000'; -- replace
   auth_row auth.users%rowtype;
   profile public.users%rowtype;
 begin
@@ -122,29 +148,151 @@ $provision_first_admin$;
 commit;
 ```
 
-Verify only the chosen account is active in both `public.users` and `public.administrators`, then test an admin-only action and confirm a normal account cannot perform one. Do not make a public role-assignment flow.
+4. Verify in SQL Editor by checking that the exact UUID appears once in both tables, with `users.role = 'admin'`, and both `is_active` values true. Then sign in as that account and verify an admin-only read or admin RPC succeeds. Verify a normal account cannot execute an admin operation. Never expose a public signup option, profile update, or frontend RPC that assigns a role. After setup, only the migration's authenticated `admin_set_administrator` RPC can manage subsequent admins; it checks the caller's active administrator status and disallows self-promotion.
 
-## Administrator activation and deactivation
+## Deactivation, Auth bans, and reactivation
 
-- `admin_set_user_active(user_uuid, false)` sets `public.users.is_active` false and blocks QueueEase database access through the active-user helper and RPC checks.
-- This does **not** ban the Supabase Auth identity, prevent Auth login, revoke refresh tokens, or invalidate an already-issued JWT. For a full disable, an authorized operator must separately use Supabase Auth user controls or a trusted server-side Admin API. Never expose service-role credentials to the browser.
-- Reactivation through `admin_set_user_active(user_uuid, true)` restores application-level access only. Remove any Auth ban separately.
-- `admin_set_administrator(user_uuid, enabled)` manages later administrators. The RPC requires an existing active administrator and disallows self-promotion/self-demotion and removal of the final active administrator.
+`admin_set_user_active(user_uuid, false)` changes **QueueEase database application access only**. It sets `public.users.is_active` false. The active-user RLS helper and user RPCs then deny private QueueEase reads and writes. It does **not** ban the Supabase Auth identity, prevent future Auth login, revoke refresh tokens, or invalidate an already issued JWT. Therefore database denial is not equivalent to Supabase Auth account banning/session revocation.
 
-## Security model
+For a security incident or a requested full disable, an authorized administrator should:
 
-- RLS is enabled on all eight application tables: users, administrators, schedules, appointments, queue records, activity logs, notifications, and system settings.
-- Table policies scope profile/appointment/queue/notification reads to the owner or an authorized administrator. Anonymous users can read available schedules; public queue status is provided by a limited RPC.
-- The frontend calls database RPCs for booking, cancellation, admin operations, profile updates, and queue snapshots. Privileged RPCs check authorization in the database; client-side role checks are not the security boundary.
-- Keep database owner credentials and service-role/secret keys server-side. The frontend uses only the project URL and publishable key.
+1. Call the authenticated `admin_set_user_active` RPC with the target UUID and `false`; verify the profile is inactive and private QueueEase access is denied.
+2. Separately use the Supabase Dashboard's Auth user controls, or a trusted server-side Admin API using a secret held only on that server, to ban the Auth identity and revoke its refresh sessions. Do not expose the `service_role` key or Auth admin credentials to the browser. Existing access JWTs may remain cryptographically valid until expiry, but the database `is_active` checks continue to deny QueueEase operations.
+3. Record the reason and time in the approved operational/audit process.
 
-## Known limitations
+To reactivate, first investigate and authorize the request. Use `admin_set_user_active(user_uuid, true)` to restore QueueEase database access, then separately remove the Auth ban through the Dashboard or trusted server-side Admin API. Revoke old sessions as policy requires and have the user sign in again. Confirm both the Auth status and QueueEase profile state; one does not automatically change the other.
 
-- **Profile update regex:** The applied `update_queueease_profile` function contains `^(+63|63|0)?9[0-9]{9}$`. PostgreSQL rejects it as an invalid regular expression (“quantifier operand invalid”). Valid profile updates may fail when phone validation runs. The escaped form in the old local Phase B file is not what production applied. Any fix must be a separate, reviewed migration; do not silently change the recovered historical source.
-- **Patient terminology:** The patient-terminology migration is unapplied. The live available-slots RPC still uses “student” in its authorization error message.
-- **System settings:** The list/update RPCs have an empty allowlist. They return no setting rows and reject all setting changes.
-- **Notifications:** Notifications are stored in the application database and displayed in-app. No SMS, email, or push delivery is implemented.
-- **Password recovery:** Users can change a password after entering their current password; there is no password-reset page/flow.
-- **Patient schedules page:** The frontend maps database role `user` to UI role `patient`, but the schedule-loading effect checks for UI role `user`. The dedicated patient schedules page therefore does not load schedules under that condition.
-- **Timezones:** SQL date helpers use `Asia/Taipei`; frontend date selection uses `Asia/Manila`. Both currently share UTC+8, but the names differ.
-- **Legacy backend:** PHP/MySQL/XAMPP files under `backend/` are retained for reference only and are not the active application backend.
+The SQL migration does not perform Auth bans, token revocation, or session management. Those are separate Auth administration operations and must never be delegated to a frontend RPC.
+
+## Selected QueueEase service migration sequence (review only)
+
+The files below are local drafts, not evidence of changes in the hosted project. First compare Supabase's migration history and live schema with the tracked files. Do not apply a draft until its exact preflight, grants, row counts, constraints, function owners, and dependent callers have been reviewed for that project. Do not execute multiple drafts together as one paste.
+
+The supplied remote history records these baseline files under the indicated version/name pairs:
+
+1. `20261115163846_queueease_initial_schema_20261115154936.sql`
+2. `20261115174955_queueease_phase_b_user_operations_20261116013759.sql`
+3. `20261116011513_queueease_admin_operations_20261116085254.sql`
+
+The terminology history-gap SQL is kept only in `supabase/drafts/`; it is not part of this ordered chain because it would replace the later booking-calendar function if run after that applied migration.
+
+The selected draft sequence and dependencies are:
+
+1. `phase_0_6_2_safe_approval_manila_timezone.sql` — uses baseline approval and Manila helper signatures.
+2. `phase_0_6_service_catalog_structure.sql` — nullable service associations, service tables, indexes, and counters; its exact constraint preflights must pass.
+3. `phase_0_6_3_capacity_consistency_queue_locking.sql` — requires 0.6.2 semantics and the 0.6 service columns; verify its required callers and lock/data preflights.
+4. `phase_0_7_service_catalog_admin_rpcs.sql` — depends on the 0.6 catalog tables and helpers.
+5. `phase_0_8_service_schedules_booking_periods.sql` — depends on service structure, Manila date, safe approval, and capacity locking.
+6. `phase_0_9_walkins_checkin_queue.sql` — depends on 0.6, 0.6.2, 0.6.3, and 0.8; it relaxes the appointment email constraint for accountless walk-ins.
+7. `phase_1_0_admin_reports_activity_hospital_information.sql` — depends on the service queue, priority snapshot, check-in policy, activity, and service tables.
+8. `phase_1_1_predeployment_safety_corrections.sql` — applies the additional schedule privacy, legacy RPC isolation, same-day walk-in, and multi-service queue snapshot corrections; requires the complete preceding selected sequence.
+
+The following drafts are explicitly excluded from that path and must not be applied alongside it:
+
+- `phase_0_4_5_additive_schema.sql` assigns legacy schedules to General, sets service IDs non-null, and adds a different patient registry/priority-rank/queue-trigger model. The selected design preserves historical unassigned schedules and uses check-in priority snapshots.
+- `phase_0_5_4_service_catalog.sql` creates overlapping service tables, columns, counters, indexes, and policies with different schema details from Phase 0.6.
+- `phase_b_user_operations.sql` duplicates RPCs already in the tracked Phase B migration.
+
+No migration order here is authorization to apply SQL. The hosted project must be checked independently, because local migration files and drafts do not show its applied state.
+
+## Prior migration reconciliation notes (not a current remote snapshot)
+
+The history facts near the top of this document supersede older version expectations below. The older schema examples and checklist are retained as historical guidance only, not as fresh evidence. A read-only migration-history and schema capture is still required before any production change. Do not infer a version as applied from a local file or assume that a later version proves an earlier one ran.
+
+### 1. Establish actual migration state
+
+Run this read-only query in the authorized target project and retain the output with the change record:
+
+```sql
+select version, name
+from supabase_migrations.schema_migrations
+order by version;
+```
+
+The supplied remote facts establish that `20261116083223` is absent. The terminology file has been moved out of the migration directory because applying it after the already-applied booking-calendar version would replace `get_available_slots(date)` with an older implementation. Compare the live function's body, result signature, owner, SECURITY DEFINER setting, search_path, and effective grants against the final local booking-calendar definition. Retain the missing version as a history discrepancy; do not mark it applied with migration repair. Obtain the original SQL for remote-only `20261203051949` from an authoritative deployment artifact; no replacement SQL is provided here.
+
+### 2. Read-only baseline and security checks
+
+Run catalog queries before deployment; do not use RPC calls for preflight. At minimum, capture:
+
+```sql
+select table_name, column_name, data_type, udt_name, is_nullable, column_default
+from information_schema.columns
+where table_schema = 'public'
+  and table_name in ('users','administrators','schedules','appointments',
+    'queue_records','activity_logs','notifications','system_settings')
+order by table_name, ordinal_position;
+
+select c.relname as table_name, c.relrowsecurity as rls_enabled,
+       c.relforcerowsecurity as rls_forced
+from pg_catalog.pg_class c
+join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+where n.nspname = 'public'
+  and c.relname in ('schedules','appointments','queue_records');
+
+select p.proname, pg_catalog.pg_get_function_identity_arguments(p.oid) as arguments,
+       pg_catalog.pg_get_function_result(p.oid) as result,
+       r.rolname as owner, p.prosecdef as security_definer,
+       p.proconfig as function_settings, p.proacl
+from pg_catalog.pg_proc p
+join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+join pg_catalog.pg_roles r on r.oid = p.proowner
+where n.nspname = 'public'
+  and (p.prosecdef or p.proname in ('rls_auto_enable','admin_decide_appointment',
+    'admin_upsert_schedule','admin_register_walk_in','check_in_appointment'))
+order by p.proname, arguments;
+
+select count(*) as general_queue_rows,
+       count(distinct id) as distinct_ids,
+       count(distinct (service_date, service_name, queue_number_int)) as distinct_legacy_numbers
+from public.queue_records where service_name = 'General';
+
+select count(*) as appointment_rows,
+       count(*) filter (where email is null) as null_email_rows,
+       count(*) filter (where appointment_reference is not null) as referenced_rows
+from public.appointments;
+
+select service_id, service_date, count(*) as serving_rows
+from public.queue_records where status = 'Serving'
+group by service_id, service_date having count(*) > 1;
+```
+
+Also inspect `pg_constraint`, `pg_indexes`, `pg_policy`, `information_schema.role_table_grants`, sequence ownership/ACLs, event-trigger definitions, appointment-reference duplicates, and schedule date/time duplicates. Avoid selecting patient names, contacts, notes, or email addresses. The reported baseline expectations are exactly seven General queue rows and `appointments.email` NOT NULL; any mismatch blocks deployment. Save the seven General `id`, `queue_number`, `queue_number_int`, and `service_date` values in the authorized change record so they can be compared after each DDL migration.
+
+### 3. Ordered deployment, prerequisites, and expected effects
+
+Apply one migration at a time through the authorized migration process. After each, verify the migration-history row, expected object definitions/grants, and preservation checks before continuing.
+
+1. **Baseline already present:** do not rerun the initial schema, Phase B, or admin operations migration when history says applied. If any are absent, treat this as a separate baseline reconciliation; do not replay an initial schema into populated tables.
+2. **Patient terminology history gap (`20261116083223`; review-only file in `supabase/drafts/`):** do not apply this old function replacement. Compare the remote function with the final local booking-calendar definition and retain the missing history version as a discrepancy. Do not mark it applied with migration repair.
+3. **Phase 0.6.2:** require `admin_decide_appointment(bigint,text) RETURNS jsonb`, the expected private helper signatures, and a postgres-owned approval function. It replaces Manila date and approval behavior, reserves existing Pending capacity, and never inserts queue rows. No rows are changed.
+4. **Phase 0.6:** require the expected global unique constraints, exact column types/nullability, no dependent foreign keys, and exactly the seven reported General queue rows. Check for service/date/slot and service/date/queue-number collisions before replacing global uniqueness. Adds nullable service associations/catalog/counters and partial unique indexes; does not assign service IDs, alter appointment IDs, or change queue numbers.
+5. **Phase 0.6.3:** require Phase 0.6 objects and the 0.6.2 function semantics. Review all replacement function owners, effective grants, lock protocol, duplicate-serving preflight, and existing status values. It also restricts the date/time-only legacy schedule RPC to `service_id IS NULL` before Phase 0.8 can create service schedules. Replaces RPC bodies/ACLs; does not reassign historical queues or create approval queues.
+6. **Phase 0.7:** require Phase 0.6 catalog/RLS and helpers. Adds authenticated admin service RPCs; inserts no service data and changes no appointment/queue rows.
+7. **Phase 0.8:** require service tables, Manila helper, and capacity locking. Check uniqueness, schedule FK dependencies, and existing schedule rows before applying. Adds nullable time fields, booking periods, reference sequence/columns, and RPCs. Historical times and appointment references remain NULL; no references are backfilled.
+8. **Phase 0.9:** require 0.8 reference/service columns and the existing `appointments.email NOT NULL` definition. Its preflight verifies that definition and absence of existing NULL values before permitting NULL for new accountless walk-ins. No placeholder emails or historical email updates. Check queue status values, appointment uniqueness, priority constraint compatibility, and duplicate service/day Serving rows. Existing seven General rows remain unassigned; only successful check-in inserts service queue rows.
+9. **Phase 1.0:** require activity/service/check-in schema. Inspect any existing public-information/announcement tables and column types before `IF NOT EXISTS`/`ALTER`; check announcement title lengths and history-trigger dependencies. Creates history/settings/report structures and RPCs; it does not update appointments or queues. A blank unpublished profile seed is not approved hospital content.
+10. **Phase 1.1:** require every prior selected object and exact RPC signatures. Review all schedule RLS policies and grants, `rls_auto_enable()` owner/return type/event-trigger dependency, and all SECURITY DEFINER ACLs. It restricts schedule reads to the safe calendar RPC for patients, reasserts legacy RPC isolation, enforces same-day Manila walk-in registration, returns every active service queue, and removes client execution from `rls_auto_enable` without dropping its event trigger. Patient schedule UI already uses the filtered calendar RPC; the admin UI's direct schedule reads remain covered by the authenticated admin-only RLS policy. It changes definitions/ACLs only, not records.
+
+After each migration, compare appointment row count/IDs/statuses/references and all seven General queue IDs/numbers against the saved baseline. Do not expect historical appointments to acquire references or historical queues/schedules to acquire service assignments or inferred times.
+
+### 4. Recovery and rollback limits
+
+All drafts use transactions, so a failed migration should roll back its own incomplete transaction. Stop after any error and inspect migration history and catalog state before retrying. Do not blindly rerun a partially recorded migration.
+
+- Function-only corrections can be reversed only by restoring the exact prior function body, owner, `search_path`, and ACL after callers are coordinated. Restoring unsafe approval/permissions is not recommended.
+- Phase 0.6 uniqueness changes cannot be reversed to global uniqueness after different services have legitimately reused dates/queue numbers; check for conflicts before considering rollback.
+- Phase 0.8 data/sequence additions should be retained. Dropping them can lose newly created references and booking-period history.
+- Phase 0.9 `email DROP NOT NULL` cannot be reversed while accountless appointments have NULL email. Do not add placeholder email values to enable rollback.
+- Phase 1.0 history is append-only recovery material. Do not remove it or overwrite current hospital information to reverse a change.
+- Phase 1.1 access changes should be restored only from a reviewed ACL/policy snapshot. Reopening direct schedule reads or client execution on `rls_auto_enable` is not an acceptable rollback.
+
+### 5. Remaining deployment blockers
+
+- Reconcile the full hosted migration list against local files, including remote-only `20261203051949`, the absent local history for `20261116083223`, and whether the terminology function effect is already present. Obtain the original SQL for `20261203051949`; do not synthesize it.
+- Confirm the local `20261203154136` hotfix content matches the already-applied remote migration through an authoritative deployment artifact; the matching version/name alone does not prove content identity.
+- Obtain the full read-only catalog output for schema, policies, grants, function owners/configuration, event triggers, sequences, constraints, and data checks. The previous local-only session did not connect to Supabase.
+- Confirm the hosted `public.rls_auto_enable()` signature/owner/return type/event-trigger binding matches Phase 1.1's fail-closed preflight.
+- Confirm every phase's preflight against the live database and record post-migration preservation checks. Until then this sequence is **not deployment-ready**.
+
+Run the selected migrations in a controlled maintenance window. Keep booking, walk-in registration, and queue mutations paused until Phase 1.1 and the post-migration checks have completed; intermediate drafts intentionally establish prerequisites in stages and are not a substitute for the final access rules.
