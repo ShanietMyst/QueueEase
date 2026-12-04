@@ -595,7 +595,7 @@ begin
   if p_service_date is null or p_service_date < private.queueease_today()
      or p_time_slot is null or btrim(p_time_slot) = '' or char_length(btrim(p_time_slot)) > 80
      or p_capacity is null or p_capacity < 1 or p_capacity > 500 or p_is_available is null then
-    raise exception using errcode = '22023', message = 'Provide a future/today date, valid time slot, capacity 1â€“500, and availability.';
+    raise exception using errcode = '22023', message = 'Provide a future/today date, valid time slot, capacity 1–500, and availability.';
   end if;
 
   perform pg_advisory_xact_lock(hashtextextended(
@@ -1083,4 +1083,3 @@ revoke all on function public.public_queue_snapshot() from public, anon, authent
 grant execute on function public.public_queue_snapshot() to anon, authenticated;
 
 commit;
-

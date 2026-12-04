@@ -1,8 +1,17 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { supabase, supabaseConfigured } from './lib/supabase'
+import { createCalendarCells } from './lib/bookingCalendar'
+import { manilaDateString } from './lib/businessDate'
+import {
+  APPOINTMENT_BACKEND_UNAVAILABLE_MESSAGE,
+  classifyAppointmentDate,
+  getEligibleSlotsForDate,
+  unconfiguredAppointmentAvailability,
+} from './lib/appointmentAvailability'
 import './App.css'
 
 const AUTH_UNAVAILABLE_MESSAGE = 'Online sign-in is not configured for this build.'
+const INVALID_LOGIN_MESSAGE = 'Email address or password is incorrect.'
 
 async function loadQueueEaseUser(authUser) {
   const { data: profile, error: profileError } = await supabase
@@ -47,6 +56,8 @@ const icons = {
   clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   check: <path d="m5 12 4 4L19 6" />,
   arrow: <><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></>,
+  eye: <><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>,
+  eyeOff: <><path d="m3 3 18 18" /><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" /><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a14.6 14.6 0 0 1-3.1 3.8M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7a10.7 10.7 0 0 0 3.2-.5" /></>,
   users: <><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="10" cy="7" r="4" /><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></>,
   ticket: <><path d="M2 9a3 3 0 0 0 0 6v4h20v-4a3 3 0 0 1 0-6V5H2z" /><path d="M13 5v2m0 4v2m0 4v2" /></>,
   home: <><path d="m3 10 9-7 9 7" /><path d="M5 9v12h14V9M9 21v-7h6v7" /></>,
@@ -65,14 +76,22 @@ function Icon({ name, size = 20, className = '' }) {
   return <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icons[name]}</svg>
 }
 
+function PasswordField({ id, label, value, onChange, autoComplete, placeholder }) {
+  const [visible, setVisible] = useState(false)
+
+  return <div className="password-field">
+    <label htmlFor={id}>{label}</label>
+    <div className="password-input-wrap">
+      <input id={id} required minLength="8" maxLength="72" type={visible ? 'text' : 'password'} autoComplete={autoComplete} value={value} onChange={onChange} placeholder={placeholder} />
+      <button type="button" className="password-visibility-toggle" aria-label={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`} aria-pressed={visible} aria-controls={id} onClick={() => setVisible((current) => !current)}><Icon name={visible ? 'eyeOff' : 'eye'} size={17} /></button>
+    </div>
+  </div>
+}
+
 function localDateString(date = new Date()) {
   const month = String(date.getMonth() + 1).padStart(2, '0')
   const day = String(date.getDate()).padStart(2, '0')
   return `${date.getFullYear()}-${month}-${day}`
-}
-
-function manilaDateString(date = new Date()) {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(date)
 }
 
 async function requireSessionFor(userId) {
@@ -123,7 +142,7 @@ function Landing({ onAuth, onBook, onMonitor }) {
           <div className="floating-chip chip-one"><span className="chip-check"><Icon name="check" size={15} /></span><span><strong>Appointment confirmed</strong><small>You’re all set for your visit</small></span></div>
           <div className="queue-preview">
             <div className="queue-preview-top"><div><span className="mini-label">LIVE QUEUE</span><h3>Your place, at a glance.</h3></div><span className="live-dot" /></div>
-            <div className="queue-number-card"><span>Your queue number</span><strong>Q— — —</strong><small>Get your number when confirmed</small></div>
+            <div className="queue-number-card"><span>Your queue number</span><strong>Q— — —</strong><small>Get your number after arrival and check-in</small></div>
             <div className="queue-progress"><div className="progress-row"><span>Queue progress</span><span>Ready when you are</span></div><div className="progress-track"><span /></div></div>
             <div className="queue-preview-footer"><span><Icon name="clock" size={16} /> Real-time updates</span><span><Icon name="shield" size={16} /> Private & secure</span></div>
           </div>
@@ -134,7 +153,7 @@ function Landing({ onAuth, onBook, onMonitor }) {
       <section className="trust-row"><span>MADE FOR YOUR EVERYDAY VISITS</span><div><span><Icon name="calendar" size={17} /> Easy scheduling</span><span><Icon name="ticket" size={17} /> Clear queue numbers</span><span><Icon name="bell" size={17} /> Timely updates</span></div></section>
       <section className="how-section" id="about">
         <div className="section-heading"><span className="mini-label">HOW IT WORKS</span><h2>A smoother visit in three simple steps.</h2><p>No waiting around wondering what comes next.</p></div>
-        <div className="steps-grid"><article className="step-card"><span className="step-number">01</span><div className="step-icon"><Icon name="calendar" size={22} /></div><h3>Choose a time</h3><p>Browse available dates and pick the appointment slot that works for you.</p></article><article className="step-card"><span className="step-number">02</span><div className="step-icon"><Icon name="ticket" size={22} /></div><h3>Get your queue number</h3><p>Once confirmed, your unique queue number is ready in your account.</p></article><article className="step-card"><span className="step-number">03</span><div className="step-icon"><Icon name="bell" size={22} /></div><h3>Stay in the know</h3><p>Check the live queue and see when it’s getting close to your turn.</p></article></div>
+        <div className="steps-grid"><article className="step-card"><span className="step-number">01</span><div className="step-icon"><Icon name="calendar" size={22} /></div><h3>Choose a time</h3><p>Browse available dates and pick the appointment slot that works for you.</p></article><article className="step-card"><span className="step-number">02</span><div className="step-icon"><Icon name="ticket" size={22} /></div><h3>Check in when you arrive</h3><p>After your appointment is confirmed, clinic staff checks you in and assigns your queue number.</p></article><article className="step-card"><span className="step-number">03</span><div className="step-icon"><Icon name="bell" size={22} /></div><h3>Stay in the know</h3><p>Check the live queue and see when it’s getting close to your turn.</p></article></div>
       </section>
       <section className="features-band" id="features"><div><span className="mini-label">A LITTLE MORE PEACE OF MIND</span><h2>Your time matters.<br />We help you make the most of it.</h2></div><div className="feature-points"><p><Icon name="check" size={18} /> Book whenever it’s convenient</p><p><Icon name="check" size={18} /> Keep all your visits in one place</p><p><Icon name="check" size={18} /> Follow queue progress without refreshing</p><button className="button button-primary" onClick={onBook}>Get started <Icon name="arrow" size={17} /></button></div></section>
     </main>
@@ -143,16 +162,18 @@ function Landing({ onAuth, onBook, onMonitor }) {
 }
 
 function AuthDialog({ mode, onClose, onSubmit, busy, error, message, onMode, authAvailable }) {
-  const [values, setValues] = useState({ name: '', email: '', contact_number: '', password: '', confirm: '', identifier: '' })
+  const [values, setValues] = useState({ name: '', email: '', contact_number: '', password: '', confirm: '' })
   const register = mode === 'register'
-  function submit(event) {
+
+  async function submit(event) {
     event.preventDefault()
     if (register && values.password !== values.confirm) return
     if (register) {
-      onSubmit({ ...values, full_name: values.name.trim() })
+      const registered = await onSubmit({ ...values, full_name: values.name.trim() })
+      if (registered) setValues((current) => ({ ...current, password: '', confirm: '' }))
       return
     }
-    onSubmit({ ...values, email: values.identifier.trim() })
+    onSubmit({ ...values, email: values.email.trim() })
   }
   return <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
     <section className="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title">
@@ -161,10 +182,10 @@ function AuthDialog({ mode, onClose, onSubmit, busy, error, message, onMode, aut
       {authAvailable ? <>
         <form className="form-stack" onSubmit={submit}>
           {register && <label>Full name<input required minLength="2" maxLength="120" autoComplete="name" value={values.name} onChange={(e) => setValues({ ...values, name: e.target.value })} placeholder="e.g. Jamie Lee" /></label>}
-          {!register && <label>Email address<input required type="email" autoComplete="username" value={values.identifier} onChange={(e) => setValues({ ...values, identifier: e.target.value })} placeholder="you@example.com" /></label>}
+          {!register && <label>Email address<input required type="email" autoComplete="username" autoCapitalize="none" spellCheck="false" value={values.email} onChange={(e) => setValues({ ...values, email: e.target.value })} placeholder="you@example.com" /></label>}
           {register && <><label>Email address<input required type="email" autoComplete="email" value={values.email} onChange={(e) => setValues({ ...values, email: e.target.value })} placeholder="you@example.com" /></label><label>Mobile number<input required type="tel" autoComplete="tel" value={values.contact_number} onChange={(e) => setValues({ ...values, contact_number: e.target.value })} placeholder="+63 912 345 6789" /></label></>}
-          <label>Password<input required minLength="8" maxLength="72" type="password" autoComplete={register ? 'new-password' : 'current-password'} value={values.password} onChange={(e) => setValues({ ...values, password: e.target.value })} placeholder="At least 8 characters" /></label>
-          {register && <label>Confirm password<input required minLength="8" maxLength="72" type="password" autoComplete="new-password" value={values.confirm} onChange={(e) => setValues({ ...values, confirm: e.target.value })} placeholder="Enter your password again" /></label>}
+          <PasswordField key={register ? 'register-password' : 'login-password'} id={register ? 'register-password' : 'login-password'} label="Password" value={values.password} onChange={(e) => setValues({ ...values, password: e.target.value })} autoComplete={register ? 'new-password' : 'current-password'} placeholder="At least 8 characters" />
+          {register && <PasswordField key="register-confirm-password" id="register-confirm-password" label="Confirm password" value={values.confirm} onChange={(e) => setValues({ ...values, confirm: e.target.value })} autoComplete="new-password" placeholder="Enter your password again" />}
           {register && values.confirm && values.password !== values.confirm && <span className="field-error">Passwords don’t match.</span>}
           {error && <div className="alert alert-error">{error}</div>}
           {message && <div className="success-inline" role="status">{message}</div>}
@@ -272,7 +293,7 @@ function Dashboard({ user, stats, appointments, notifications, onBook, onNavigat
     <AppointmentCalendar appointments={appointments} audience="patient" />
     <div className="dashboard-grid">
       <section className="panel upcoming-panel"><div className="panel-heading"><div><h2>Upcoming appointments</h2><p>Your next visits at a glance.</p></div><button className="text-button" onClick={() => onNavigate('appointments')}>View all <Icon name="arrow" size={15} /></button></div>
-        {loading ? <div className="empty-state"><span className="loader" /> Loading appointments…</div> : upcoming.length ? <div className="appointment-list">{upcoming.map((appointment) => <div className="appointment-row" key={appointment.id}><div className="appointment-date"><strong>{new Date(`${appointment.appointment_date}T12:00:00`).toLocaleDateString('en-US', { day: '2-digit' })}</strong><span>{new Date(`${appointment.appointment_date}T12:00:00`).toLocaleDateString('en-US', { month: 'short' })}</span></div><div className="appointment-info"><strong>{appointment.purpose}</strong><span><Icon name="clock" size={14} /> {appointment.time_slot} <span className="bullet">·</span> {appointment.queue_number || 'Queue number after confirmation'}</span></div><Status value={appointment.status} /></div>)}</div> : <div className="empty-state"><div className="empty-icon"><Icon name="calendar" size={23} /></div><strong>No upcoming appointments</strong><p>When you book a visit, it’ll show up here.</p><button className="button button-outline button-small" onClick={onBook}>Book a visit <Icon name="arrow" size={15} /></button></div>}
+        {loading ? <div className="empty-state"><span className="loader" /> Loading appointments…</div> : upcoming.length ? <div className="appointment-list">{upcoming.map((appointment) => <div className="appointment-row" key={appointment.id}><div className="appointment-date"><strong>{new Date(`${appointment.appointment_date}T12:00:00`).toLocaleDateString('en-US', { day: '2-digit' })}</strong><span>{new Date(`${appointment.appointment_date}T12:00:00`).toLocaleDateString('en-US', { month: 'short' })}</span></div><div className="appointment-info"><strong>{appointment.purpose}</strong><span><Icon name="clock" size={14} /> {appointment.time_slot} <span className="bullet">·</span> {appointment.queue_number || (appointment.status === 'Confirmed' ? 'Queue number after arrival and check-in' : 'Queue number assigned after check-in')}</span></div><Status value={appointment.status} /></div>)}</div> : <div className="empty-state"><div className="empty-icon"><Icon name="calendar" size={23} /></div><strong>No upcoming appointments</strong><p>When you book a visit, it’ll show up here.</p><button className="button button-outline button-small" onClick={onBook}>Book a visit <Icon name="arrow" size={15} /></button></div>}
       </section>
       <section className="queue-card"><div className="queue-card-header"><span className="queue-live"><i /> LIVE QUEUE</span><button className="icon-button light-icon" onClick={() => onNavigate('queue')} aria-label="Open queue monitor"><Icon name="arrow" size={18} /></button></div><h2>Your queue status</h2><p>Your place updates automatically as the clinic calls patients.</p><div className="queue-card-current"><span>NOW SERVING</span><strong>{stats.currently_serving || '—'}</strong></div><div className="queue-patient-summary"><div><span>Your number</span><strong>{stats.queue_number || 'Not assigned yet'}</strong></div><div><span>People ahead</span><strong>{stats.people_ahead ?? '—'}</strong></div><div><span>Status</span><Status value={stats.queue_status || 'No active queue'} /></div></div><div className="queue-card-bottom"><span>Queue information refreshes automatically.</span><button onClick={() => onNavigate('queue')}>View my queue <Icon name="arrow" size={15} /></button></div></section>
     </div>
@@ -280,32 +301,95 @@ function Dashboard({ user, stats, appointments, notifications, onBook, onNavigat
 }
 
 function Booking({ user, onSubmit, busy, error, success, onNavigate }) {
-  const [slots, setSlots] = useState([])
-  const [scheduleError, setScheduleError] = useState('')
-  const [slotsDate, setSlotsDate] = useState('')
+  const today = manilaDateString()
+  const [month, setMonth] = useState(() => {
+    const [year, monthNumber] = today.split('-').map(Number)
+    return new Date(Date.UTC(year, monthNumber - 1, 1))
+  })
+  const [schedules] = useState([])
+  const availabilityLoading = false
+  const availabilityError = APPOINTMENT_BACKEND_UNAVAILABLE_MESSAGE
   const [date, setDate] = useState('')
-  const [form, setForm] = useState(() => ({ full_name: user.full_name || user.name || '', contact_number: user.contact_number || '', email: user.email || '', purpose: '', time_slot: '', notes: '' }))
-  useEffect(() => {
-    let active = true
-    if (!date) return () => { active = false }
-    setSlots([])
-    setSlotsDate('')
-    setScheduleError('')
-    requireSessionFor(user.id).then(() => supabase.rpc('get_available_slots', { p_service_date: date })).then(({ data, error }) => {
-      if (error) throw error
-      if (active) { setSlots((data || []).filter((slot) => slot.remaining > 0)); setSlotsDate(date) }
-    }).catch((err) => { if (active) { setSlots([]); setSlotsDate(date); setScheduleError(err.message) } })
-    return () => { active = false }
-  }, [date, user.id])
-  const minDate = manilaDateString()
+  const [departmentId, setDepartmentId] = useState('')
+  const [serviceId, setServiceId] = useState('')
+  const [form, setForm] = useState(() => ({ full_name: user.full_name || user.name || '', contact_number: user.contact_number || '', email: user.email || '', purpose: '', time_slot: '', schedule_id: '', notes: '' }))
+
+  const year = month.getUTCFullYear()
+  const monthIndex = month.getUTCMonth()
+  const monthTitle = new Intl.DateTimeFormat('en-PH', { month: 'long', year: 'numeric', timeZone: 'Asia/Manila' }).format(month)
+  const calendarCells = createCalendarCells(year, monthIndex)
+  const now = new Date()
+  const selectedAvailability = date ? classifyAppointmentDate({ date, schedules, today, now }).status : 'unavailable'
+  const selectedSlots = date && selectedAvailability === 'available'
+    ? getEligibleSlotsForDate({ date, schedules, today, now })
+    : []
+  const selectedDateTitle = date
+    ? new Intl.DateTimeFormat('en-PH', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' }).format(new Date(`${date}T12:00:00+08:00`))
+    : 'Select a date'
+  function changeMonth(offset) {
+    setMonth(new Date(Date.UTC(year, monthIndex + offset, 1)))
+    setDate('')
+    setForm((current) => ({ ...current, time_slot: '', schedule_id: '' }))
+  }
+
+  function selectDate(nextDate) {
+    if (classifyAppointmentDate({ date: nextDate, schedules, today, now: new Date() }).status !== 'available') return
+    setDate(nextDate)
+    setForm((current) => ({ ...current, time_slot: '', schedule_id: '' }))
+  }
+
+  function changeDepartment(nextDepartmentId) {
+    setDepartmentId(nextDepartmentId)
+    setServiceId('')
+    setDate('')
+    setForm((current) => ({ ...current, time_slot: '', schedule_id: '' }))
+  }
+
+  function changeService(nextServiceId) {
+    setServiceId(nextServiceId)
+    setDate('')
+    setForm((current) => ({ ...current, time_slot: '', schedule_id: '' }))
+  }
+
   return <div className="app-content narrow-content"><div className="back-link" role="button" tabIndex="0" onClick={() => onNavigate('dashboard')}><span>←</span> Back to dashboard</div><div className="page-heading"><div><span className="mini-label">MAKE IT OFFICIAL</span><h1>Book an appointment</h1><p>Choose your preferred date and time. We’ll take it from there.</p></div></div>
     {success ? <section className="success-card"><span className="success-check"><Icon name="check" size={27} /></span><span className="mini-label">REQUEST RECEIVED</span><h2>You’re on your way.</h2><p>Your appointment request has been submitted. We’ll let you know when it’s confirmed.</p><button className="button button-primary" onClick={() => onNavigate('appointments')}>View my appointments <Icon name="arrow" size={16} /></button></section> :
-      <form className="panel booking-form" onSubmit={(e) => { e.preventDefault(); onSubmit({ ...form, appointment_date: date }) }}>
+      <form className="panel booking-form" onSubmit={(event) => { event.preventDefault(); if (date && form.time_slot) onSubmit({ ...form, appointment_date: date }) }}>
         <div className="form-section-title"><span>01</span><div><h2>Your details</h2><p>So we know who to expect.</p></div></div>
         <div className="form-grid"><label>Full name<input required minLength="2" maxLength="120" value={form.full_name} readOnly /></label><label>Contact number<input required type="tel" maxLength="30" value={form.contact_number} readOnly placeholder="+63 912 345 6789" /></label><label className="form-wide">Email address<input required type="email" maxLength="190" value={form.email} readOnly /></label></div>
-        <div className="form-section-title form-section-spaced"><span>02</span><div><h2>Pick a time that works</h2><p>Slots are subject to daily availability.</p></div></div>
-        <div className="form-grid"><label>Appointment purpose<input required minLength="2" maxLength="160" value={form.purpose} onChange={(e) => setForm({ ...form, purpose: e.target.value })} placeholder="What can we help you with?" /></label><label>Preferred date<input required type="date" min={minDate} value={date} onChange={(e) => { setDate(e.target.value); setSlots([]); setSlotsDate(''); setScheduleError(''); setForm({ ...form, time_slot: '' }) }} /></label><label className="form-wide">Available time slot<select required disabled={!date || !slots.length || slotsDate !== date} value={form.time_slot} onChange={(e) => setForm({ ...form, time_slot: e.target.value })}><option value="">{date ? 'Choose an available slot' : 'Select a date first'}</option>{slots.map((slot) => <option value={slot.time_slot} key={slot.time_slot}>{slot.time_slot} · {slot.remaining} spots left</option>)}</select>{scheduleError && <span className="field-error">{scheduleError}</span>}{date && slotsDate === date && !scheduleError && !slots.length && <span className="field-help">No available time slots on this date.</span>}</label><label className="form-wide">Additional notes <span className="optional">(optional)</span><textarea rows="3" maxLength="1000" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Anything else we should know?" /></label></div>
-        {error && <div className="alert alert-error">{error}</div>}<div className="form-footer"><span><Icon name="shield" size={16} /> Your details are kept private.</span><button className="button button-primary" disabled={busy || !slots.length}>{busy ? 'Submitting…' : 'Request appointment'} <Icon name="arrow" size={17} /></button></div>
+        <div className="form-section-title form-section-spaced"><span>02</span><div><h2>Choose a department and service</h2><p>Booking options use the approved hospital catalog.</p></div></div>
+        <div className="form-grid booking-catalog-grid"><label>Department<select required disabled value={departmentId} onChange={(event) => changeDepartment(event.target.value)}><option value="">Hospital catalog unavailable</option></select></label><label>Service<select required disabled value={serviceId} onChange={(event) => changeService(event.target.value)}><option value="">Choose a department first</option></select></label><p className="field-help form-wide">Department and service choices are hidden until the approved catalog is verified.</p></div>
+        <div className="form-section-title form-section-spaced"><span>03</span><div><h2>Choose a date and time</h2><p>Select a green date to see its available appointment times.</p></div></div>
+        <section className="booking-calendar booking-calendar-compact panel" aria-label="Appointment availability calendar">
+          <div className="panel-heading calendar-heading"><div><h2>Monthly availability</h2><p>Availability is provided by the clinic schedule.</p></div><div className="calendar-month-controls"><button type="button" className="button button-outline button-small" aria-label="Previous month" onClick={() => changeMonth(-1)}>‹</button><strong aria-live="polite">{monthTitle}</strong><button type="button" className="button button-outline button-small" aria-label="Next month" onClick={() => changeMonth(1)}>›</button></div></div>
+          <div className="calendar-legend" aria-label="Availability key"><span><i className="legend-available" />Available</span><span><i className="legend-full" />Full or disabled</span><span><i className="legend-unavailable" />Not published / closed</span></div>
+          <div className="booking-calendar-content booking-calendar-content-compact">
+            <div className="calendar-month-grid">
+              <div className="calendar-weekdays" aria-hidden="true">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((weekday) => <span key={weekday}>{weekday}</span>)}</div>
+              <div className="calendar-days">{calendarCells.map((day, index) => {
+                if (!day) return <span className="calendar-day calendar-day-empty" key={`empty-${index}`} aria-hidden="true" />
+                const dateKey = `${year}-${String(monthIndex + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+                const availability = classifyAppointmentDate({ date: dateKey, schedules, today, now }).status
+                const isToday = dateKey === today
+                const statusLabel = availability === 'available' ? 'available' : availability === 'full' ? 'fully booked' : 'unavailable'
+                const slots = availability === 'available' ? getEligibleSlotsForDate({ date: dateKey, schedules, today, now }) : []
+                const remaining = slots.reduce((total, slot) => total + slot.remainingCapacity, 0)
+                const dateLabel = new Intl.DateTimeFormat('en-PH', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' }).format(new Date(`${dateKey}T12:00:00+08:00`))
+                const statusText = availability === 'available' ? `${remaining} left` : availability === 'full' ? 'Full' : '—'
+                return <button type="button" key={dateKey} disabled={availabilityLoading || availability !== 'available'} className={`calendar-day calendar-day-${availability} ${dateKey === date ? 'calendar-day-selected' : ''} ${isToday ? 'calendar-day-today' : ''}`} aria-label={`${dateLabel}, ${statusLabel}${availability === 'available' ? `, ${remaining} spaces remaining` : ''}`} aria-pressed={dateKey === date} aria-current={isToday ? 'date' : undefined} onClick={() => selectDate(dateKey)}><span className="calendar-day-number">{day}</span><span className="calendar-day-count">{statusText}</span></button>
+              })}</div>
+              {availabilityLoading && <div className="empty-state compact"><span className="loader" />Loading appointment availability…</div>}
+              {availabilityError && <div className="alert alert-error" role="alert">Availability could not be loaded: {availabilityError}</div>}
+            </div>
+            <aside className="calendar-selected-day calendar-selected-day-compact" aria-live="polite">
+              <h3>{selectedDateTitle}</h3>
+              {!date ? <p>Select a green date to see its times.</p> : availabilityLoading ? <p>Loading available times…</p> : availabilityError ? <p>Available times are unavailable until the schedule can be verified.</p> : selectedSlots.length ? <fieldset className="booking-time-slots"><legend>Available time slots</legend>{selectedSlots.map((slot) => <label className="booking-time-slot" key={slot.scheduleId}><input type="radio" name="time_slot" required value={slot.scheduleId} checked={form.schedule_id === slot.scheduleId} disabled={slot.remainingCapacity < 1} onChange={() => setForm((current) => ({ ...current, schedule_id: slot.scheduleId, time_slot: slot.timeSlot || slot.startTime }))} /><span><strong>{slot.timeSlot || `${slot.startTime} - ${slot.endTime}`}</strong><small>{slot.remainingCapacity} of {slot.capacity} spaces remaining</small></span></label>)}</fieldset> : <p>{selectedAvailability === 'full' ? 'Fully booked. Choose another date.' : 'No available appointment times are listed for this date. Choose another date or contact the clinic.'}</p>}
+            </aside>
+          </div>
+        </section>
+        <div className="form-section-title form-section-spaced"><span>04</span><div><h2>Appointment details</h2><p>Tell the care team how they can help.</p></div></div>
+        <div className="form-grid booking-details-grid"><label>Appointment purpose<input required minLength="2" maxLength="160" value={form.purpose} onChange={(event) => setForm({ ...form, purpose: event.target.value })} placeholder="What can we help you with?" /></label><label>Selected date<input readOnly value={date} placeholder="Choose a date above" /></label><label className="form-wide">Additional notes <span className="optional">(optional)</span><textarea rows="3" maxLength="1000" value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} placeholder="Anything else we should know?" /></label></div>
+        <p className="booking-instructions">Live availability and booking are disabled until the approved department/service catalog and verified booking backend are available.</p>
+        {error && <div className="alert alert-error" role="alert">{error}</div>}<div className="form-footer"><span><Icon name="shield" size={16} /> Your details are kept private.</span><button className="button button-primary" disabled>{busy ? 'Submitting…' : 'Request appointment'} <Icon name="arrow" size={17} /></button></div>
       </form>}
   </div>
 }
@@ -319,7 +403,7 @@ function Appointments({ appointments, onCancel, busyId, onNavigate, loading, err
 
 function QueueMonitor({ queue, userQueue, loading, onNavigate, error }) {
   return <div className="app-content">{error && <div className="alert alert-error page-alert">{error}</div>}<div className="page-heading"><div><span className="mini-label">THE LINE, WITHOUT THE GUESSING</span><h1>Queue monitor</h1><p>Live queue information. Refreshed automatically every few seconds.</p></div><button className="button button-outline" onClick={() => onNavigate('dashboard')}>Back to dashboard</button></div>
-    <div className="monitor-grid"><section className="serving-card"><span className="queue-live"><i /> NOW SERVING</span><strong>{queue.currently_serving || '—'}</strong><span>Updated {queue.updated_at ? new Date(queue.updated_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'just now'}</span></section><section className="panel my-queue-card"><span className="mini-label">YOUR PLACE IN LINE</span>{userQueue?.queue_number ? <><strong>{userQueue.queue_number}</strong><Status value={userQueue.status} /><p>{userQueue.people_ahead === 0 ? 'You’re next in line!' : `${userQueue.people_ahead} ${userQueue.people_ahead === 1 ? 'person' : 'people'} ahead of you`}</p></> : <><div className="empty-icon"><Icon name="ticket" size={23} /></div><h2>No active queue number</h2><p>Your number will appear here once your appointment is confirmed.</p><button className="text-button" onClick={() => onNavigate('appointments')}>View appointments <Icon name="arrow" size={15} /></button></>}</section></div>
+    <div className="monitor-grid"><section className="serving-card"><span className="queue-live"><i /> NOW SERVING</span><strong>{queue.currently_serving || '—'}</strong><span>Updated {queue.updated_at ? new Date(queue.updated_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'just now'}</span></section><section className="panel my-queue-card"><span className="mini-label">YOUR PLACE IN LINE</span>{userQueue?.queue_number ? <><strong>{userQueue.queue_number}</strong><Status value={userQueue.status} /><p>{userQueue.people_ahead === 0 ? 'You’re next in line!' : `${userQueue.people_ahead} ${userQueue.people_ahead === 1 ? 'person' : 'people'} ahead of you`}</p></> : <><div className="empty-icon"><Icon name="ticket" size={23} /></div><h2>No active queue number</h2><p>Your number appears here after you arrive and an administrator checks you in.</p><button className="text-button" onClick={() => onNavigate('appointments')}>View appointments <Icon name="arrow" size={15} /></button></>}</section></div>
     <section className="panel waiting-panel"><div className="panel-heading"><div><h2>Waiting queue</h2><p>Queue numbers only — no personal details are shown.</p></div><span className="waiting-count">{queue.waiting?.length || 0} waiting</span></div>{loading ? <div className="empty-state"><span className="loader" /> Updating queue…</div> : queue.waiting?.length ? <div className="waiting-list">{queue.waiting.map((item, index) => <div className={`waiting-item ${userQueue?.queue_number === item.queue_number ? 'waiting-you' : ''}`} key={item.queue_number}><span className="waiting-position">{String(index + 1).padStart(2, '0')}</span><strong>{item.queue_number}</strong>{userQueue?.queue_number === item.queue_number && <span className="you-tag">YOU</span>}</div>)}</div> : <div className="empty-state queue-empty"><div className="empty-icon"><Icon name="users" size={23} /></div><strong>No one waiting right now</strong><p>The waiting queue is currently clear.</p></div>}</section>
   </div>
 }
@@ -330,7 +414,6 @@ function ActivityRows({ activity = [] }) {
 
 function AdminPanel({ data, onAction, onNavigate, busy, error, section = 'dashboard' }) {
   const [announcement, setAnnouncement] = useState({ title: '', message: '' })
-  const [queueAction, setQueueAction] = useState('')
   const sectionName = section === 'admin' ? 'appointments' : section
   const pending = data.appointments.filter((item) => item.status === 'Pending')
   const pendingCount = Number(data.stats.pending_appointments ?? pending.length)
@@ -342,62 +425,8 @@ function AdminPanel({ data, onAction, onNavigate, busy, error, section = 'dashbo
   const availableCapacity = Number(data.capacity_totals?.available ?? Math.max(0, totalCapacity - bookedCapacity))
   const attentionCount = pendingCount + (data.attention?.low_capacity?.length || 0) + (data.attention?.full_schedules?.length || 0) + (data.attention?.unavailable_schedules?.length || 0) + (data.attention?.queue_issue ? 1 : 0)
   const titles = { dashboard: 'Overview', appointments: 'Appointments', queue: 'Queue management', schedules: 'Schedules', users: 'Users', reports: 'Reports', announcements: 'Announcements', activity: 'Recent activity', settings: 'Settings' }
-  const servingQueueRecord = (data.queue.records || []).find((record) => record.status === 'Serving')
-  const handleCurrentQueueAction = async (action) => {
-    if (!servingQueueRecord || busy || queueAction) return
-    const queueNumber = servingQueueRecord.queue_number
-    const verb = action === 'complete' ? 'complete' : 'skip'
-    if (!window.confirm(`Are you sure you want to ${verb} queue number ${queueNumber}?`)) return
-
-    setQueueAction(action)
-    try {
-      if (action === 'complete') {
-        await onAction('queue_status', { id: servingQueueRecord.queue_record_id, status: 'Completed' })
-      } else {
-        await onAction('skip', {})
-      }
-    } finally {
-      setQueueAction('')
-    }
-  }
-  const renderAppointments = (rows) => rows.length ? <div className="table-scroll"><table><thead><tr><th>Patient</th><th>Appointment</th><th>Date and time</th><th>Status</th><th>Action</th></tr></thead><tbody>{rows.map((item) => <tr key={item.id}><td><strong>{item.full_name}</strong><small>{item.email} · {item.contact_number}</small></td><td>{item.purpose}</td><td>{item.appointment_date}<small>{item.time_slot}</small></td><td><Status value={item.status} /></td><td>{item.status === 'Pending' && <div className="row-actions"><button disabled={busy} className="approve-button" onClick={() => onAction('decision', { id: item.id, status: 'Confirmed' })}>Approve</button><button disabled={busy} className="cancel-button" onClick={() => onAction('decision', { id: item.id, status: 'Rejected' })}>Reject</button></div>}{item.queue_number && <span className="queue-small">{item.queue_number}</span>}</td></tr>)}</tbody></table></div> : <div className="empty-state"><strong>No appointments to review</strong><p>New appointment requests will appear here.</p></div>
-  const renderQueue = () => <div className="admin-queue">
-    <div className="admin-queue-summary">
-      <div><span className="mini-label">CURRENTLY SERVING</span><strong>{data.queue.currently_serving || '—'}</strong></div>
-      <div><span className="mini-label">NEXT IN LINE</span><strong>{data.queue.waiting?.[0]?.queue_number || '—'}</strong></div>
-      <div><span className="mini-label">WAITING</span><strong>{data.queue.waiting?.length || 0}</strong></div>
-    </div>
-    <div className="admin-queue-actions">
-      <button className="button button-primary" disabled={busy || !data.queue.waiting?.length} onClick={() => onAction('next', {})}>Call next <Icon name="arrow" size={17} /></button>
-      <button className="button button-outline button-small" disabled={busy || !servingQueueRecord || Boolean(queueAction)} onClick={() => handleCurrentQueueAction('complete')}>
-        {queueAction === 'complete' ? 'Completing…' : 'Complete Current'}
-      </button>
-      <button className="button button-outline button-small" disabled={busy || !servingQueueRecord || Boolean(queueAction)} onClick={() => handleCurrentQueueAction('skip')}>
-        {queueAction === 'skip' ? 'Skipping…' : 'Skip Current'}
-      </button>
-    </div>
-    {data.queue.records?.length ? data.queue.records.map((item) => <div className="admin-queue-row" key={item.queue_record_id}>
-      <span>{item.queue_number}</span><span>{item.full_name} · {item.purpose}</span><Status value={item.status} />
-      <div className="row-actions">
-        {item.status === 'Waiting' && <>
-          <button disabled={busy} className="approve-button" onClick={() => onAction('queue_status', { id: item.queue_record_id, status: 'Serving' })}>Call</button>
-          <button disabled={busy} className="cancel-button" onClick={() => onAction('queue_status', { id: item.queue_record_id, status: 'Cancelled' })}>Cancel</button>
-        </>}
-        {item.status === 'Serving' && <>
-          <button disabled={busy} className="approve-button" onClick={() => {
-            if (window.confirm(`Are you sure you want to complete queue number ${item.queue_number}?`)) {
-              onAction('queue_status', { id: item.queue_record_id, status: 'Completed' })
-            }
-          }}>Complete</button>
-          <button disabled={busy} className="cancel-button" onClick={() => {
-            if (window.confirm(`Are you sure you want to skip queue number ${item.queue_number}?`)) {
-              onAction('queue_status', { id: item.queue_record_id, status: 'Skipped' })
-            }
-          }}>Skip</button>
-        </>}
-      </div>
-    </div>) : <div className="empty-state"><strong>There are no queue records for today</strong><p>Confirmed appointments appear here when their service date arrives.</p></div>}
-  </div>
+  const renderAppointments = (rows) => rows.length ? <div className="table-scroll"><table><thead><tr><th>Patient</th><th>Appointment</th><th>Date and time</th><th>Status</th><th>Action</th></tr></thead><tbody>{rows.map((item) => <tr key={item.id}><td><strong>{item.full_name}</strong><small>{item.email} · {item.contact_number}</small></td><td>{item.purpose}</td><td>{item.appointment_date}<small>{item.time_slot}</small></td><td><Status value={item.status} /></td><td>{item.status === 'Pending' && <div className="row-actions"><button disabled={busy} className="approve-button" onClick={() => onAction('decision', { id: item.id, status: 'Confirmed' })}>Approve</button><button disabled={busy} className="cancel-button" onClick={() => onAction('decision', { id: item.id, status: 'Rejected' })}>Reject</button></div>}{item.status === 'Confirmed' && !item.queue_number && item.appointment_date === manilaDateString() && <button disabled={busy} className="approve-button" onClick={() => onAction('check_in', { id: item.id })}>Check in</button>}{item.queue_number && <span className="queue-small">{item.queue_number}</span>}</td></tr>)}</tbody></table></div> : <div className="empty-state"><strong>No appointments to review</strong><p>New appointment requests will appear here.</p></div>
+  const renderQueue = () => <div className="admin-queue"><div className="admin-queue-summary"><div><span className="mini-label">CURRENTLY SERVING</span><strong>{data.queue.currently_serving || '—'}</strong></div><div><span className="mini-label">NEXT IN LINE</span><strong>{data.queue.waiting?.[0]?.queue_number || '—'}</strong></div><div><span className="mini-label">WAITING</span><strong>{data.queue.waiting?.length || 0}</strong></div></div><div className="admin-queue-actions"><button className="button button-primary" disabled={busy || !data.queue.waiting?.length} onClick={() => onAction('next', {})}>Call next <Icon name="arrow" size={17} /></button>{data.queue.currently_serving && <button className="button button-outline button-small" disabled={busy} onClick={() => onAction('skip', {})}>Skip current</button>}</div>{data.queue.records?.length ? data.queue.records.map((item) => <div className="admin-queue-row" key={item.id}><span>{item.queue_number}</span><span>{item.full_name} · {item.purpose}</span><Status value={item.status} /><div className="row-actions">{item.status === 'Waiting' && <><button disabled={busy} className="approve-button" onClick={() => onAction('queue_status', { id: item.id, status: 'Serving' })}>Call</button><button disabled={busy} className="cancel-button" onClick={() => onAction('queue_status', { id: item.id, status: 'Cancelled' })}>Cancel</button></>}{item.status === 'Serving' && <><button disabled={busy} className="approve-button" onClick={() => onAction('queue_status', { id: item.id, status: 'Completed' })}>Complete</button><button disabled={busy} className="cancel-button" onClick={() => onAction('queue_status', { id: item.id, status: 'Skipped' })}>Skip</button></>}</div></div>) : <div className="empty-state"><strong>There are no queue records for today</strong><p>Checked-in appointments appear here after patient arrival.</p></div>}</div>
   const renderUsers = () => data.users?.length ? <div className="table-scroll"><table><thead><tr><th>User</th><th>Joined</th><th>Appointments</th><th>Account</th><th>Action</th></tr></thead><tbody>{data.users.map((item) => <tr key={item.id}><td><strong>{item.full_name}</strong><small>{item.email}</small></td><td>{new Date(item.created_at).toLocaleDateString()}</td><td>{item.appointment_count}</td><td><Status value={Number(item.is_active) ? 'Active' : 'Inactive'} /></td><td><button className={Number(item.is_active) ? 'cancel-button' : 'approve-button'} disabled={busy} onClick={() => onAction('user', { id: item.id, is_active: Number(item.is_active) ? 0 : 1 })}>{Number(item.is_active) ? 'Deactivate' : 'Reactivate'}</button></td></tr>)}</tbody></table></div> : <div className="empty-state"><strong>No user accounts yet</strong></div>
   return <div className="app-content"><div className="page-heading"><div><span className="mini-label">ADMINISTRATION</span><h1>{titles[sectionName] || 'Administration'}</h1><p>{sectionName === 'dashboard' ? 'Today’s appointments, queue, schedules, and attention items.' : `Manage QueueEase ${titles[sectionName]?.toLowerCase() || 'operations'}.`}</p></div>{sectionName !== 'dashboard' && <button className="button button-outline" onClick={() => onNavigate('dashboard')}>Back to overview</button>}</div>
     {error && <div className="alert alert-error page-alert">{error}</div>}
@@ -430,7 +459,7 @@ function AdminPanel({ data, onAction, onNavigate, busy, error, section = 'dashbo
     </>}
     {sectionName === 'appointments' && <section className="panel admin-panel"><div className="panel-heading"><div><h2>Appointment requests and history</h2><p>Approve or reject pending patient requests.</p></div></div>{renderAppointments(data.appointments)}</section>}
     {sectionName === 'queue' && <section className="panel admin-panel"><div className="panel-heading"><div><h2>Queue management</h2><p>Only queue numbers and the necessary appointment details are shown.</p></div></div>{renderQueue()}</section>}
-    {sectionName === 'schedules' && <section className="panel admin-panel"><div className="panel-heading"><div><h2>Schedules and capacity</h2><p>Add appointment times or close a schedule to new bookings.</p></div></div><ScheduleManager schedules={data.schedules} onSave={(payload) => onAction('schedule', payload)} busy={busy} /></section>}
+    {sectionName === 'schedules' && <section className="panel admin-panel"><div className="panel-heading"><div><h2>Schedules and capacity</h2><p>Prepare schedules, publish individual times, and open patient booking by month.</p></div></div><ScheduleManager schedules={data.schedules} bookingPeriods={data.booking_periods || []} onSave={(payload) => onAction('schedule', payload)} onSchedulePublish={(payload) => onAction('schedule_publish', payload)} onBookingPeriodSave={(payload) => onAction('booking_period', payload)} busy={busy} /></section>}
     {sectionName === 'users' && <section className="panel admin-panel"><div className="panel-heading"><div><h2>Patient accounts</h2><p>Review account status and appointment counts.</p></div></div>{renderUsers()}</section>}
     {sectionName === 'reports' && <section className="panel admin-panel"><div className="panel-heading"><div><h2>Appointment reports</h2><p>Counts from QueueEase records.</p></div><button className="button button-outline button-small" onClick={() => window.print()}>Print report</button></div><div className="report-panel"><div><span>This month</span><strong>{data.reports?.monthly ?? 0}</strong></div><div><span>Today</span><strong>{data.reports?.daily ?? 0}</strong></div></div><div className="analytics-bars report-bars">{statuses.map(([label, value]) => <div className="analytics-row" key={label}><span>{label}</span><div className="analytics-track"><span style={{ width: `${Math.max(Number(value) ? 3 : 0, Number(value) / analyticsMax * 100)}%` }} /></div><strong>{value}</strong></div>)}</div></section>}
     {sectionName === 'announcements' && <section className="panel announcement-admin-panel"><div className="panel-heading"><div><h2>Publish an announcement</h2><p>In-app announcement for active patient accounts.</p></div></div><form className="announcement-form" onSubmit={(event) => { event.preventDefault(); onAction('announcement', announcement, () => setAnnouncement({ title: '', message: '' })) }}><label>Title<input required maxLength="120" value={announcement.title} onChange={(event) => setAnnouncement({ ...announcement, title: event.target.value })} /></label><label>Message<textarea required maxLength="3000" rows="4" value={announcement.message} onChange={(event) => setAnnouncement({ ...announcement, message: event.target.value })} /></label><button className="button button-primary" disabled={busy}>Publish announcement</button></form>{data.announcements?.length > 0 && <div className="announcement-history"><h3>Recently published</h3>{data.announcements.map((item, index) => <article key={`${item.created_at}-${index}`}><strong>{item.title}</strong><time>{new Date(item.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</time><p>{item.message}</p></article>)}</div>}</section>}
@@ -441,22 +470,29 @@ function AdminPanel({ data, onAction, onNavigate, busy, error, section = 'dashbo
 
 function SystemSettings({ settings, onSave, busy }) {
   const [values, setValues] = useState({})
-  useEffect(() => {
-    setValues((current) => {
-      const next = { ...current }
-      settings.forEach((setting) => {
-        if (!(setting.setting_name in next)) next[setting.setting_name] = setting.setting_value
-      })
-      return next
-    })
-  }, [settings])
   if (!settings.length) return <div className="empty-state"><strong>System settings are unavailable</strong><p>No approved non-secret setting keys and value rules are defined yet. Reading and updating settings will remain disabled until they are reviewed.</p></div>
-  return <div className="settings-form">{settings.map((setting) => <form className="system-setting-row" key={setting.setting_name} onSubmit={(event) => { event.preventDefault(); onSave({ setting_name: setting.setting_name, setting_value: values[setting.setting_name] ?? '' }) }}><label>{setting.setting_name}<input maxLength="255" value={values[setting.setting_name] ?? setting.setting_value} onChange={(event) => setValues({ ...values, [setting.setting_name]: event.target.value })} /></label><button className="button button-outline button-small" disabled={busy || (values[setting.setting_name] ?? setting.setting_value) === setting.setting_value}>Save</button></form>)}</div>
+  return <div className="settings-form">{settings.map((setting) => <form className="system-setting-row" key={setting.setting_name} onSubmit={(event) => { event.preventDefault(); onSave({ setting_name: setting.setting_name, setting_value: values[setting.setting_name] ?? setting.setting_value }) }}><label>{setting.setting_name}<input maxLength="255" value={values[setting.setting_name] ?? setting.setting_value} onChange={(event) => setValues({ ...values, [setting.setting_name]: event.target.value })} /></label><button className="button button-outline button-small" disabled={busy || (values[setting.setting_name] ?? setting.setting_value) === setting.setting_value}>Save</button></form>)}</div>
 }
 
-function ScheduleManager({ schedules, onSave, busy }) {
+function ScheduleManager({ schedules, bookingPeriods = [], onSave, onSchedulePublish, onBookingPeriodSave, busy }) {
   const [schedule, setSchedule] = useState({ service_date: '', time_slot: '', capacity: '10', is_available: true })
-  return <div className="schedule-area"><form className="schedule-form" onSubmit={(e) => { e.preventDefault(); onSave({ ...schedule, capacity: Number(schedule.capacity), is_available: Number(schedule.is_available) }) }}><label>Date<input type="date" min={localDateString()} required value={schedule.service_date} onChange={(e) => setSchedule({ ...schedule, service_date: e.target.value })} /></label><label>Time slot<input required maxLength="80" placeholder="e.g. 9:00 AM" value={schedule.time_slot} onChange={(e) => setSchedule({ ...schedule, time_slot: e.target.value })} /></label><label>Daily capacity<input required min="1" max="500" type="number" value={schedule.capacity} onChange={(e) => setSchedule({ ...schedule, capacity: e.target.value })} /></label><label className="schedule-available-toggle"><input type="checkbox" checked={schedule.is_available} onChange={(e) => setSchedule({ ...schedule, is_available: e.target.checked })} /> Accepting appointments</label><button className="button button-primary button-small" disabled={busy}>Save schedule</button></form>{schedules.length ? <div className="schedule-admin-list">{schedules.map((item) => <article className="schedule-row" key={item.id}><span><Icon name="calendar" size={17} /> {new Date(`${item.service_date}T12:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}</span><span><Icon name="clock" size={17} /> {item.time_slot}</span><span>{item.booked}/{item.capacity} booked · {item.available ?? Math.max(0, item.capacity - item.booked)} available</span><Status value={!item.is_available ? 'Unavailable' : Number(item.available ?? item.capacity - item.booked) === 0 ? 'Full' : 'Available'} /><button className="button button-outline button-small" disabled={busy} onClick={() => onSave({ service_date: item.service_date, time_slot: item.time_slot, capacity: Number(item.capacity), is_available: item.is_available ? 0 : 1 })}>{item.is_available ? 'Mark unavailable' : 'Reopen schedule'}</button></article>)}</div> : <div className="empty-state"><strong>No schedules set up yet</strong><p>Add a date and time slot to start accepting appointments.</p></div>}</div>
+  const [period, setPeriod] = useState(() => ({ period_month: `${manilaDateString().slice(0, 7)}`, is_published: false, is_open: false }))
+  function editPeriod(item) {
+    setPeriod({ period_month: item.period_month.slice(0, 7), is_published: item.is_published, is_open: item.is_open })
+  }
+  return <div className="schedule-area">
+    <form className="schedule-form" onSubmit={(e) => { e.preventDefault(); onSave({ ...schedule, capacity: Number(schedule.capacity), is_available: Number(schedule.is_available) }) }}><label>Date<input type="date" min={localDateString()} required value={schedule.service_date} onChange={(e) => setSchedule({ ...schedule, service_date: e.target.value })} /></label><label>Time slot<input required maxLength="80" placeholder="e.g. 9:00 AM" value={schedule.time_slot} onChange={(e) => setSchedule({ ...schedule, time_slot: e.target.value })} /></label><label>Daily capacity<input required min="1" max="500" type="number" value={schedule.capacity} onChange={(e) => setSchedule({ ...schedule, capacity: e.target.value })} /></label><label className="schedule-available-toggle"><input type="checkbox" checked={schedule.is_available} onChange={(e) => setSchedule({ ...schedule, is_available: e.target.checked })} /> Enabled when published</label><button className="button button-primary button-small" disabled={busy}>Prepare schedule</button></form>
+    <section className="panel schedule-publishing-panel"><div className="panel-heading"><div><h3>Monthly patient booking</h3><p>Prepared schedules stay hidden until published. Patients can book only while the month is published and open.</p></div></div>
+      <form className="schedule-form" onSubmit={(event) => { event.preventDefault(); onBookingPeriodSave({ ...period, period_month: `${period.period_month}-01` }) }}>
+        <label>Booking month<input required type="month" value={period.period_month} onChange={(event) => setPeriod({ ...period, period_month: event.target.value })} /></label>
+        <label className="schedule-available-toggle"><input type="checkbox" checked={period.is_published} onChange={(event) => setPeriod({ ...period, is_published: event.target.checked, is_open: event.target.checked ? period.is_open : false })} /> Published to patients</label>
+        <label className="schedule-available-toggle"><input type="checkbox" checked={period.is_open} onChange={(event) => setPeriod({ ...period, is_open: event.target.checked, is_published: event.target.checked || period.is_published })} /> Accept new bookings</label>
+        <button className="button button-primary button-small" disabled={busy || (period.is_open && !period.is_published)}>Save booking period</button>
+      </form>
+      {bookingPeriods.length > 0 && <div className="schedule-admin-list">{bookingPeriods.map((item) => <article className="schedule-row" key={item.period_month}><span>{new Date(`${item.period_month}T12:00:00`).toLocaleDateString([], { month: 'long', year: 'numeric' })}</span><Status value={item.is_published ? item.is_open ? 'Open' : 'Closed' : 'Unpublished'} /><button type="button" className="button button-outline button-small" disabled={busy} onClick={() => editPeriod(item)}>Edit period</button></article>)}</div>}
+    </section>
+    {schedules.length ? <div className="schedule-admin-list">{schedules.map((item) => <article className="schedule-row" key={item.id}><span><Icon name="calendar" size={17} /> {new Date(`${item.service_date}T12:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}</span><span><Icon name="clock" size={17} /> {item.time_slot}</span><span>{item.booked}/{item.capacity} booked · {item.available ?? Math.max(0, item.capacity - item.booked)} remaining</span><Status value={!Number(item.is_published) ? 'Prepared' : !item.is_available ? 'Unavailable' : Number(item.available ?? item.capacity - item.booked) === 0 ? 'Full' : 'Published'} /><button type="button" className="button button-outline button-small" disabled={busy} onClick={() => onSchedulePublish({ id: item.id, is_published: !Number(item.is_published) })}>{Number(item.is_published) ? 'Unpublish' : 'Publish'}</button><button type="button" className="button button-outline button-small" disabled={busy} onClick={() => onSave({ service_date: item.service_date, time_slot: item.time_slot, capacity: Number(item.capacity), is_available: item.is_available ? 0 : 1 })}>{item.is_available ? 'Mark unavailable' : 'Reopen schedule'}</button></article>)}</div> : <div className="empty-state"><strong>No schedules set up yet</strong><p>Prepare a schedule, then publish it and open its month to accept patient bookings.</p></div>}
+  </div>
 }
 
 function AccountSettings({ user, onProfile, onPassword, busy, error, success }) {
@@ -492,14 +528,14 @@ function App() {
   const [stats, setStats] = useState({})
   const [queue, setQueue] = useState({ waiting: [] })
   const [userQueue, setUserQueue] = useState(null)
-  const [adminData, setAdminData] = useState({ stats: {}, appointments: [], queue: { waiting: [] }, schedules: [], appointment_analytics: {}, attention: {}, activity: [], announcements: [], users: [], settings: [] })
+  const [adminData, setAdminData] = useState({ stats: {}, appointments: [], queue: { waiting: [] }, schedules: [], booking_periods: [], appointment_analytics: {}, attention: {}, activity: [], announcements: [], users: [], settings: [] })
   const [notifications, setNotifications] = useState([])
   const [notificationUnread, setNotificationUnread] = useState(0)
   const [schedules, setSchedules] = useState([])
   const [scheduleLoading, setScheduleLoading] = useState(false)
   const [showNotifications, setShowNotifications] = useState(false)
   const [loading, setLoading] = useState(true)
-  const [authReady, setAuthReady] = useState(false)
+  const [authReady, setAuthReady] = useState(!supabase)
   const [queueLoading, setQueueLoading] = useState(true)
   const [queueLoaded, setQueueLoaded] = useState(false)
   const [pageError, setPageError] = useState('')
@@ -509,6 +545,8 @@ function App() {
   const [toast, setToast] = useState('')
   const authUserId = useRef(null)
   const authRevision = useRef(0)
+  const signupSessionPending = useRef(false)
+  const signupSessionUserId = useRef(null)
 
   const loadUserData = useCallback(async (quiet = false) => {
     if (!user || user.role !== 'patient' || !authReady || !supabase) return
@@ -594,24 +632,11 @@ function App() {
     if (!user || user.role !== 'patient' || !authReady || !supabase) return
     setScheduleLoading(true)
     try {
-      await requireSessionFor(user.id)
-      const { data, error } = await supabase.rpc('get_available_slots', { p_service_date: null })
-      if (error) throw error
-      if (authUserId.current !== user.id) return
-      setSchedules((data || []).map((slot) => ({
-        id: slot.schedule_id,
-        service_date: slot.service_date,
-        time_slot: slot.time_slot,
-        capacity: slot.capacity,
-        booked: slot.booked,
-        available: slot.remaining,
-        is_available: slot.is_available,
-      })))
-      setPageError('')
+      await unconfiguredAppointmentAvailability.loadAvailability()
     } catch (error) {
       if (authUserId.current === user.id) {
         setSchedules([])
-        setPageError(error.message)
+        setPageError(error.message || APPOINTMENT_BACKEND_UNAVAILABLE_MESSAGE)
       }
     } finally {
       if (authUserId.current === user.id) setScheduleLoading(false)
@@ -638,18 +663,19 @@ function App() {
     if (!quiet) setLoading(true)
     try {
       await requireAdminSession(user.id)
-      const [summaryResult, patientResult, appointmentRows, scheduleRows, queueRows, activityRows, announcementRows, settingsResult, snapshotResult] = await Promise.all([
+      const [summaryResult, patientResult, appointmentRows, scheduleRows, bookingPeriodsResult, queueRows, activityRows, announcementRows, settingsResult, snapshotResult] = await Promise.all([
         supabase.rpc('admin_dashboard_summary'),
         supabase.rpc('admin_patient_list'),
         supabase.from('appointments').select('id, user_id, full_name, email, contact_number, purpose, notes, status, appointment_date, time_slot, schedule_id, created_at').order('created_at', { ascending: false }).order('id', { ascending: false }).limit(200),
-        supabase.from('schedules').select('id, service_date, time_slot, capacity, is_available').gte('service_date', manilaDateString()).order('service_date').order('time_slot').limit(100),
+        supabase.from('schedules').select('id, service_date, time_slot, capacity, is_available, is_published').gte('service_date', manilaDateString()).order('service_date').order('time_slot').limit(100),
+        supabase.rpc('admin_list_booking_periods'),
         supabase.from('queue_records').select('id, appointment_id, queue_number, queue_number_int, service_date, service_name, status').eq('service_date', manilaDateString()).eq('service_name', 'General').order('queue_number_int'),
         supabase.from('activity_logs').select('id, actor_id, actor_type, action, entity_type, entity_id, created_at').order('created_at', { ascending: false }).limit(100),
         supabase.from('notifications').select('id, title, message, created_at').eq('category', 'announcements').order('created_at', { ascending: false }).limit(500),
         supabase.rpc('admin_list_system_settings'),
         supabase.rpc('public_queue_snapshot'),
       ])
-      for (const result of [summaryResult, patientResult, appointmentRows, scheduleRows, queueRows, activityRows, announcementRows, settingsResult, snapshotResult]) {
+      for (const result of [summaryResult, patientResult, appointmentRows, scheduleRows, bookingPeriodsResult, queueRows, activityRows, announcementRows, settingsResult, snapshotResult]) {
         if (result.error) throw result.error
       }
       let appointmentQueueRows = []
@@ -669,7 +695,7 @@ function App() {
       let scheduleBookings = []
       const scheduleIds = scheduleList.map((schedule) => schedule.id)
       if (scheduleIds.length) {
-        const { data, error } = await supabase.from('appointments').select('schedule_id').in('schedule_id', scheduleIds).in('status', ['Pending', 'Confirmed'])
+        const { data, error } = await supabase.from('appointments').select('schedule_id').in('schedule_id', scheduleIds).in('status', ['Pending', 'Confirmed', 'Completed'])
         if (error) throw error
         scheduleBookings = data || []
       }
@@ -694,9 +720,8 @@ function App() {
       const queue = {
         ...(snapshotResult.data || { waiting: [] }),
         records: todayQueueRecords.map((record) => ({
-          ...(queueAppointmentById.get(record.appointment_id) || {}),
           ...record,
-          queue_record_id: record.id,
+          ...(queueAppointmentById.get(record.appointment_id) || {}),
         })).sort((left, right) => left.queue_number_int - right.queue_number_int),
       }
       const activityActorIds = [...new Set((activityRows.data || []).map((item) => item.actor_id).filter(Boolean))]
@@ -720,6 +745,7 @@ function App() {
         capacity_totals: summary.capacity_totals || {}, reports: summary.reports || {},
         appointment_analytics: summary.appointment_analytics || {}, attention: summary.attention || {},
         users: patientResult.data || [], activity, announcements,
+        booking_periods: bookingPeriodsResult.data || [],
         settings: settingsResult.data || [],
       })
       setPageError('')
@@ -727,10 +753,7 @@ function App() {
   }, [user, authReady])
 
   useEffect(() => {
-    if (!supabase) {
-      setAuthReady(true)
-      return undefined
-    }
+    if (!supabase) return undefined
 
     let active = true
     let pendingTimer
@@ -742,7 +765,7 @@ function App() {
       setStats({})
       setQueue({ waiting: [] })
       setUserQueue(null)
-      setAdminData({ stats: {}, appointments: [], queue: { waiting: [] }, schedules: [], appointment_analytics: {}, attention: {}, activity: [], announcements: [], users: [], settings: [] })
+      setAdminData({ stats: {}, appointments: [], queue: { waiting: [] }, schedules: [], booking_periods: [], appointment_analytics: {}, attention: {}, activity: [], announcements: [], users: [], settings: [] })
       setNotifications([])
       setNotificationUnread(0)
       setSchedules([])
@@ -796,6 +819,15 @@ function App() {
     }
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (signupSessionPending.current && session?.user) {
+        signupSessionUserId.current = session.user.id
+        return
+      }
+      if (event === 'SIGNED_IN' && session?.user.id === signupSessionUserId.current) return
+      if (event === 'SIGNED_OUT') {
+        signupSessionPending.current = false
+        signupSessionUserId.current = null
+      }
       // Defer Supabase queries until after the Auth callback returns to avoid
       // holding the client's internal auth lock while loading the profile.
       pendingTimer = window.setTimeout(() => { void applyAuthState(event, session) }, 0)
@@ -844,6 +876,7 @@ function App() {
     try {
       if (!supabase) throw new Error(AUTH_UNAVAILABLE_MESSAGE)
       if (authMode === 'register') {
+        signupSessionPending.current = true
         const redirectTo = new URL(import.meta.env.BASE_URL, window.location.origin).toString()
         const { data, error } = await supabase.auth.signUp({
           email: values.email.trim().toLowerCase(),
@@ -857,12 +890,17 @@ function App() {
           },
         })
         if (error) throw error
-        if (!data.session) {
-          setAuthMessage('Account created. Check your email to confirm your address, then log in to QueueEase.')
-          return
+        if (data.session) {
+          const { error: signOutError } = await supabase.auth.signOut({ scope: 'local' })
+          if (signOutError) throw signOutError
+          const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+          if (sessionError) throw sessionError
+          if (session) throw new Error('The signup session could not be cleared.')
         }
-        setAuthMode('')
-        setPage('book')
+        signupSessionPending.current = false
+        setAuthMessage('Account created successfully. Please log in to continue.')
+        setAuthMode('login')
+        return true
       } else {
         const { error } = await supabase.auth.signInWithPassword({
           email: values.email.trim().toLowerCase(),
@@ -872,7 +910,33 @@ function App() {
         setAuthMode('')
         setPage('dashboard')
       }
-    } catch (error) { setAuthError(error.message) } finally { setBusy(false) }
+    } catch (error) {
+      if (authMode === 'register' && signupSessionPending.current && supabase) {
+        try {
+          const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+          if (sessionError) throw sessionError
+          if (session) {
+            const { error: signOutError } = await supabase.auth.signOut({ scope: 'local' })
+            if (signOutError) throw signOutError
+          }
+          signupSessionPending.current = false
+        } catch {
+          setAuthError('The signup session could not be cleared safely. Please try again before signing in.')
+          return
+        }
+      }
+      if (authMode !== 'register' && (error?.status === 400 || error?.status === 401 || error?.context?.status === 401)) {
+        setAuthError(INVALID_LOGIN_MESSAGE)
+      } else if (authMode !== 'register' && (error?.status === 429 || error?.context?.status === 429)) {
+        setAuthError('Sign-in is temporarily unavailable. Please wait and try again.')
+      } else if (authMode === 'register') {
+        setAuthError('Account creation could not be completed. Please check your details and try again.')
+      } else {
+        setAuthError(error?.message || 'Authentication could not be completed.')
+      }
+    } finally {
+      setBusy(false)
+    }
   }
   async function logout() {
     try {
@@ -889,16 +953,15 @@ function App() {
     setBusy(true); setBookError('')
     try {
       if (!user || user.role !== 'patient') throw new Error('An active patient session is required to book.')
-      await requireSessionFor(user.id)
-      const { error } = await supabase.rpc('book_appointment', {
-        p_appointment_date: payload.appointment_date,
-        p_time_slot: payload.time_slot,
-        p_purpose: payload.purpose,
-        p_notes: payload.notes || '',
+      await unconfiguredAppointmentAvailability.bookAppointment({
+        departmentId: payload.department_id,
+        serviceId: payload.service_id,
+        scheduleId: payload.schedule_id,
+        date: payload.appointment_date,
+        timeSlot: payload.time_slot,
+        purpose: payload.purpose,
+        notes: payload.notes || '',
       })
-      if (error) throw error
-      setBookSuccess(true)
-      await Promise.all([loadUserData(), loadQueue(), loadNotifications()])
     }
     catch (error) { setBookError(error.message) } finally { setBusy(false) }
   }
@@ -922,10 +985,13 @@ function App() {
       await requireAdminSession(user.id)
       const operations = {
         decision: () => supabase.rpc('admin_decide_appointment', { p_appointment_id: payload.id, p_status: payload.status }),
+        check_in: () => supabase.rpc('check_in_appointment', { p_appointment_id: payload.id }),
         queue_status: () => supabase.rpc('admin_set_queue_status', { p_queue_id: payload.id, p_status: payload.status }),
         next: () => supabase.rpc('admin_advance_queue'),
         skip: () => supabase.rpc('admin_skip_current_queue'),
         schedule: () => supabase.rpc('admin_upsert_schedule', { p_service_date: payload.service_date, p_time_slot: payload.time_slot, p_capacity: payload.capacity, p_is_available: Boolean(Number(payload.is_available)) }),
+        schedule_publish: () => supabase.rpc('admin_set_schedule_published', { p_schedule_id: payload.id, p_is_published: payload.is_published }),
+        booking_period: () => supabase.rpc('admin_set_booking_period', { p_period_month: payload.period_month, p_is_published: payload.is_published, p_is_open: payload.is_open }),
         user: () => supabase.rpc('admin_set_user_active', { p_user_id: payload.id, p_is_active: Boolean(Number(payload.is_active)) }),
         announcement: () => supabase.rpc('admin_publish_announcement', { p_title: payload.title, p_message: payload.message }),
         system_setting: () => supabase.rpc('admin_update_system_setting', { p_setting_name: payload.setting_name, p_setting_value: payload.setting_value }),
@@ -962,7 +1028,11 @@ function App() {
         setToast('Profile updated.')
       }
     }
-    catch (error) { setPageError(error.message) } finally { setBusy(false) }
+    catch (error) {
+      setPageError(error?.code === '23505'
+        ? 'That mobile number is already associated with an account. Please use a different number.'
+        : error.message)
+    } finally { setBusy(false) }
   }
   async function changePassword(payload) {
     setBusy(true); setPageError('')

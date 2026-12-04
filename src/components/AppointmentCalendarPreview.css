@@ -1,0 +1,46 @@
+.calendar-fixture-notice {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid #e7c878;
+  border-radius: 8px;
+  color: #755b1e;
+  background: #fff8e4;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.calendar-fixture-notice strong { font-size: 10px; letter-spacing: .02em; }
+.calendar-fixture-notice span,.calendar-backend-status { color: #806f47; }
+.calendar-fixture-filters { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 13px; }
+.calendar-fixture-filters label { display: grid; gap: 4px; color: #67768a; font-size: 8px; font-weight: 700; }
+.calendar-fixture-filters select { min-width: 190px; padding: 7px 9px; border: 1px solid #e0e6ee; border-radius: 6px; color: #4e5e73; background: #fff; font: inherit; }
+.appointment-calendar-preview .calendar-day-available { color: #18734b; background: #e7f5ed; }
+.appointment-calendar-preview .calendar-day-full { color: #a94651; background: #ffedef; cursor: not-allowed; }
+.appointment-calendar-preview .calendar-day-unavailable { color: #98a2af; background: #f1f3f6; cursor: not-allowed; }
+.appointment-calendar-preview .calendar-day-selected { border-color: #3975d7; box-shadow: inset 0 0 0 1px #3975d7; }
+.appointment-calendar-preview .calendar-day-available { cursor: pointer; }
+.appointment-calendar-preview .calendar-day:disabled { opacity: 1; }
+.appointment-calendar-preview .booking-time-slots {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 10px;
+  border: 1px solid #e6ebf2;
+  border-radius: 8px;
+}
+.appointment-calendar-preview .booking-time-slots legend { padding: 0 5px; color: #56677f; font-size: 9px; font-weight: 700; }
+.appointment-calendar-preview .booking-time-slot { display: flex; align-items: center; gap: 8px; padding: 8px; border: 1px solid #e7ebf1; border-radius: 7px; cursor: pointer; }
+.appointment-calendar-preview .booking-time-slot span { display: grid; gap: 3px; }
+.appointment-calendar-preview .booking-time-slot strong { color: #475a74; font-size: 9px; }
+.appointment-calendar-preview .booking-time-slot small { color: #8290a2; font-size: 8px; }
+.appointment-calendar-preview .booking-time-slot:has(input:disabled) { background: #f6f7f9; cursor: not-allowed; }
+.appointment-calendar-preview .calendar-selected-day > .button:disabled { opacity: .58; cursor: not-allowed; }
+.calendar-backend-status { margin: 8px 0 0; font-size: 8px; line-height: 1.5; }
+
+@media (max-width: 680px) {
+  .appointment-calendar-preview .booking-calendar-content { grid-template-columns: 1fr; }
+  .calendar-fixture-filters { display: grid; grid-template-columns: 1fr; }
+  .calendar-fixture-filters select { width: 100%; }
+}

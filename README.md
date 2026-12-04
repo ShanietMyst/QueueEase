@@ -1,80 +1,40 @@
 # QueueEase
 
-QueueEase is a hospital appointment and queue-management application. Patients can request appointments, follow approval status, and monitor their queue. Clinic administrators manage appointments, schedules, queue operations, and user access.
-
-## Architecture
-
-- **Frontend:** React, Vite, and Tailwind CSS.
-- **Backend:** Supabase Auth and PostgreSQL.
-- **Database security:** Row Level Security (RLS) protects table access. Database RPC functions check ownership and administrator permissions for operations.
-- **Hosting:** GitHub Pages serves the static frontend. GitHub Actions builds and deploys it from `main`.
-
-The PHP/MySQL/XAMPP files in `backend/` are retained as legacy/reference material. They are not the active backend for the current application.
-
-## Requirements
-
-- Node.js 22 (the Pages workflow uses Node.js 22)
-- npm
-- A Supabase project for application authentication and database access
+QueueEase is a React 19 and Vite application for outpatient appointments and department queues. `src/main.jsx` mounts `src/ActiveApp.jsx`, which runs the Supabase-backed `LiveApp` by default. Set `VITE_QUEUEEASE_DATA_MODE=demo` only to opt into the explicitly local browser demo. The live app never falls back to demo data when the backend is unavailable.
 
 ## Local development
 
-Create a local `.env.local` in the repository root. The URL and publishable key below are placeholders; use the values for your own Supabase project.
+Configure the Supabase project URL and publishable key in the local Vite environment, then run:
 
-```env
-VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
-VITE_SUPABASE_PUBLISHABLE_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
+```powershell
+npm.cmd ci
+npm.cmd run dev
 ```
 
-Then install dependencies and start Vite:
+The browser uses only the Supabase publishable key. Keep database passwords, service-role keys, and other privileged credentials out of Vite variables and frontend code. If no Supabase configuration is present, the live app disables sign-in and workflows.
 
-```sh
-npm ci
-npm run dev
+## Portals and workflow
+
+- **Patient:** Auth registration/sign-in, active department/service catalog, published calendar and capacity, appointment requests/history/cancellation, notifications, personal live queue.
+- **Staff:** Active assigned departments, confirmed appointment check-in, regular-priority walk-ins, and permission-scoped queue actions.
+- **Administrator:** Appointment review, department/service/schedule/booking-period management, staff roles and assignments, check-in settings, hospital-wide queue monitor, announcements, account settings, and activity history.
+- **Public display:** Department/service queue numbers only, refreshed by polling; it does not display patient identities.
+
+Queue entry is created only by authorized check-in. Senior and PWD have equal priority over Regular; FIFO applies within each priority group. Priority verification is disabled until the hospital supplies an approved policy. There is no online payment workflow; QR is outside the required scope.
+
+See [the integration checklist](QUEUEEASE_FRONTEND_BACKEND_CHECKLIST.md), [Supabase operations runbook](supabase/OPERATIONS.md), and [defense readiness](DEFENSE_READINESS.md) for the exact RPC map, migration sequence, verified limits, and pre-deployment checks.
+
+## Checks
+
+```powershell
+npm.cmd run lint
+npm.cmd run build
+npm.cmd test
+powershell -NoProfile -ExecutionPolicy Bypass -File .\supabase\tests\run_local_workflow_tests.ps1
 ```
 
-Open the local URL printed by Vite, normally `http://localhost:5173/`. Configure that origin in the Supabase Auth redirect URL allowlist. The app uses the Supabase project named by the environment variables; without both variables, online sign-in is unavailable.
+For a GitHub Pages build artifact without deploying, use `npm.cmd run build -- --mode github-pages`.
 
-Useful project commands:
+The SQL workflow command requires Docker Desktop's Linux engine. Build and unit test success do not prove hosted migration status or RLS behavior. The local SQL suite must complete before representing the database workflow as validated.
 
-```sh
-npm run lint
-npm run build
-npm run build -- --mode github-pages
-```
-
-The GitHub Pages build mode sets the repository base path to `/QueueEase/`.
-
-## Supabase setup
-
-For Auth configuration, database migration order, first administrator provisioning, and security/known-issue details, see [Supabase operations](supabase/OPERATIONS.md). The [system documentation](docs/QUEUEEASE_SYSTEM_DOCUMENTATION.md) describes the application flows and database model.
-
-The production-equivalent database migration sequence is:
-
-1. `20261115163846_queueease_initial_schema_20261115154936`
-2. `20261115174955_queueease_phase_b_user_operations_20261116013759`
-3. `20261116011513_queueease_admin_operations_20261116085254`
-
-These migration files are recovered from the live Supabase migration history. Their historical comments include stale “not applied” or “draft” wording; the database history confirms these three entries were applied. The patient-terminology migration is not included because it has no applied history entry.
-
-## GitHub Pages deployment
-
-The workflow at `.github/workflows/deploy-pages.yml` builds the site in GitHub Pages mode and deploys the `dist/` output. In the repository settings:
-
-1. Set **Pages → Build and deployment → Source** to **GitHub Actions**.
-2. Under **Settings → Secrets and variables → Actions → Variables**, add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`.
-3. Push the documentation/application change to `main`, or use the workflow’s manual dispatch.
-
-The workflow checks that both variables are set before building. They are bundled into the static frontend. Use only the Supabase publishable key here; never place a service-role key, database password, or other privileged credential in a Vite variable or browser code.
-
-The deployed site is served at [QueueEase on GitHub Pages](https://shanietmyst.github.io/QueueEase/). Configure the same URL as the Supabase Auth Site URL and allow the site’s redirect path.
-
-## Implemented features
-
-- Email/password account registration, email confirmation flow, sign-in, and sign-out through Supabase Auth.
-- Appointment booking, appointment history/status, cancellation where allowed, and profile/password changes.
-- Public queue monitoring and the signed-in user’s queue summary.
-- Administrator appointment decisions, schedule management, queue status/call/skip/advance operations, announcements, activity viewing, and application-level user activation.
-- In-app database notifications for appointment, queue, and announcement updates.
-
-See the system documentation for current limitations. In particular, the live profile-update function has a malformed phone-number regex, the patient schedules page has a role-condition mismatch, and system-settings changes are disabled by an empty allowlist.
+The `backend/` PHP/MySQL files are legacy material, not used by the active React app. Do not migrate, remove, or deploy them as part of the Supabase workflow.

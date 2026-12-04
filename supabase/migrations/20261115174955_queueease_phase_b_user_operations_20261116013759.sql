@@ -125,7 +125,7 @@ begin
      or v_full_name ~ '[[:cntrl:]]'
      or v_contact_number = ''
      or pg_catalog.char_length(v_contact_number) > 30
-     or v_contact_compact !~ '^(+63|63|0)?9[0-9]{9}$' then
+     or v_contact_compact !~ '^(\+63|63|0)?9[0-9]{9}$' then
     raise exception using
       errcode = '22023',
       message = 'Provide a valid full name and mobile number.';
@@ -163,6 +163,7 @@ begin
 end;
 $$;
 
+-- Own the profile SECURITY DEFINER RPC by the trusted Supabase project owner.
 alter function public.update_queueease_profile(text, text) owner to postgres;
 
 -- Direct authenticated column updates are revoked so validation cannot be
@@ -178,3 +179,19 @@ grant execute on function public.update_queueease_profile(text, text)
   to authenticated;
 
 commit;
+
+-- COMPLETE ROLLBACK SCRIPT (separate approval required; run only after
+-- reverting any frontend callers and checking for dependent database objects):
+--
+-- begin;
+-- drop function public.update_queueease_profile(text, text);
+-- drop function public.get_available_slots(date);
+-- grant update (full_name, contact_number) on table public.users to authenticated;
+-- commit;
+--
+-- Since the draft uses CREATE FUNCTION (not CREATE OR REPLACE), this removes
+-- only RPCs introduced by this draft and restores the pre-draft narrow profile
+-- update grant. It does not change the date helper, table data, or RLS policies.
+-- Direct profile writes should be restored only if the application intentionally
+-- returns to direct PostgREST updates; RLS still limits which row, but direct
+-- writes bypass this RPC's normalization and stricter Philippine mobile check.
