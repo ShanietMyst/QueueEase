@@ -1,14 +1,14 @@
 # QueueEase Supabase deployment handoff
 
-**Project ref:** thwuxazrlrkcfjjvozab  
-**Prepared:** 2026-12-03 (Asia/Taipei)  
-**Purpose:** Source-controlled handoff for an authorized operator with connected read-only and SQL tools. This document does not claim the hosted project has any particular migration applied. Do not paste or replay the entire package blindly.
+**Project ref:** thwuxazrlrkcfjjvozab<br>
+**Prepared:** 2026-12-03 (Asia/Taipei)<br>
+**Purpose:** Historical source and operator notes for review. This file includes a prior embedded SQL snapshot and is not the current migration manifest or proof of hosted state. Do not paste or replay the entire package.
 
 ## Deployment safety and decision rule
 
-The complete canonical local migration source is embedded verbatim below. Compare hosted supabase_migrations.schema_migrations history, live catalog, existing data, constraints, grants, and RLS before selecting any migration. Apply only reviewed migrations that are missing and whose prerequisites match. If hosted history reports a migration as applied but its objects differ, stop and prepare a separate drift correction after catalog review. Do not use migration repair to conceal missing schema. No SQL has been applied by this handoff.
+The SQL blocks below are an archived snapshot of an earlier local migration package, not the current canonical migration source and not a replay script. The current ordered local files are under `supabase/migrations/`; see `supabase/OPERATIONS.md` for current inventory and known history discrepancies. Production records remote-only `20261203051949`, invitation workflow `20261204051736`, and hospital queue snapshot `20261204060410`. The local invitation equivalent is versioned `20261203180000`. The missing historical SQL is not available here. Do not fabricate or repair history, or use blanket `supabase db push`. No SQL was applied by this documentation review.
 
-The package is additive in data intent but older baseline files are not all idempotent. “Forward-only” means do not drop/recreate tables or erase records; it does not mean it is safe to execute a historical file twice. Migrations have timestamp dependencies and some use plain CREATE TABLE/FUNCTION/POLICY. Never rerun a file already recorded as applied. Do not apply local-only test seeds to production.
+The package is additive in data intent but older baseline files are not all idempotent. â€œForward-onlyâ€ means do not drop/recreate tables or erase records; it does not mean it is safe to execute a historical file twice. Migrations have timestamp dependencies and some use plain CREATE TABLE/FUNCTION/POLICY. Never rerun a file already recorded as applied. Do not apply local-only test seeds to production.
 
 ## Local active application and scope
 
@@ -16,13 +16,13 @@ The package is additive in data intent but older baseline files are not all idem
 - Active PostgREST calls and response contracts are in src/lib/integration/supabaseAdapters.js; the complete RPC audit is in supabase/RPC_CONTRACT_AUDIT.md.
 - Legacy src/App.jsx contains obsolete RPC calls; it is not mounted and must not be used to infer active endpoint requirements.
 - Active Supabase Auth uses email/password and patient signup. Staff invitations use admin-invite-staff. login-with-mobile is explicitly deferred, unused by the active app, and must not be deployed as part of this handoff.
-- Local migration history is the 14 files listed below. Hosted migration history is unknown. Earlier local OpenAPI probing returned 401, so no hosted facts are asserted here.
+- The embedded SQL snapshot below contains 14 earlier migration blocks and is not the current local migration list. The current local files are in `supabase/migrations/`. Supplied production facts include versions `20261203051949`, `20261204051736`, and `20261204060410`; a complete current remote/local version reconciliation is not documented here.
 
-## Conflict and reported hosted baseline from OPERATIONS.md
+## Historical hosted baseline notes (superseded by current facts above)
 
-supabase/OPERATIONS.md records prior hosted preflight findings supplied during earlier work: three tracked migrations reportedly applied, a patient-terminology migration reportedly missing, seven historical General queue rows, and appointments.email reportedly NOT NULL. The exact three applied version IDs and complete catalog results were not preserved in that runbook; these are historical reported findings, not facts independently rechecked for project thwuxazrlrkcfjjvozab. ChatGPT must re-query them. If those findings remain true, the local canonical 20261203100000 department migration is not automatically safe: compare its preflight/schema to the actual appointment and queue columns and all historical rows.
+Older notes in supabase/OPERATIONS.md refer to an earlier partial preflight (three tracked migrations, seven historical General queue rows, and appointments.email reportedly NOT NULL). Those details are historical context, not the current migration inventory or a complete current database snapshot. Use only current authorized read-only evidence for any deployment decision; do not infer that the old three-version report is still current.
 
-OPERATIONS.md also describes supabase/drafts/phase_0_6...phase_1_1 as an alternative staged migration design. Those files are not in the canonical timestamp migration directory and must not be combined with this 14-file canonical chain. The handoff embeds the canonical files as the exact local reference. The connected operator must choose one coherent chain only after comparing the hosted catalog, migration journal, and available data baseline. Do not apply both the draft sequence and canonical sequence. Existing known context requires seven General rows remain intact and appointments.email behavior be checked; no migration must rewrite old email or assign legacy rows.
+The embedded 14-migration snapshot and the alternative drafts described in OPERATIONS.md are historical/reference material, not the current local chain. Do not combine or replay them. Consult the current migration directory and reconcile the complete remote history, exact SQL, grants, RLS, and preservation baselines before any approved database operation.
 ## Database object inventory and dependencies
 
 The exact columns, constraints, indexes, triggers, helper functions, policies, grants and RPC bodies are in the full SQL blocks below.
@@ -31,16 +31,16 @@ The exact columns, constraints, indexes, triggers, helper functions, policies, g
 |---|---|---|---|
 | users, administrators | 20261115154936; role/account changes in 20261203100000 and 20261203160000 | Supabase Auth identity; profile trigger/helpers. Patient auth/profile; admin/staff auth and provisioning | Preserve identities. Do not create fake accounts. Role changes require guarded admin RPC. |
 | departments, services | 20261203100000; descriptions in 20261203130000 | Services belong to departments; booking catalog, admin catalog, staff selectors | Schema only. No real hospital catalog values are seeded by production migrations. |
-| schedules, booking_periods | Base schedules 20261115154936; publication/month periods 20261202120000; department/service links 20261203100000 | Schedule → service and department; booking period → calendar month. Admin calendar, patient availability | Legacy schedules may have null department/service. Preserve them; do not infer a department. |
+| schedules, booking_periods | Base schedules 20261115154936; publication/month periods 20261202120000; department/service links 20261203100000 | Schedule â†’ service and department; booking period â†’ calendar month. Admin calendar, patient availability | Legacy schedules may have null department/service. Preserve them; do not infer a department. |
 | staff_department_assignments | 20261203100000; lifecycle semantics in 20261203160000 | Auth user + department, unique user/department and capability flags. Admin staff management; staff snapshot | Preserve assignment rows; deactivation suspends them. |
 | patient_priority_verifications | 20261203100000 | User + department + admin audit; queue priority snapshot | No proof/policy values are seeded; do not invent policy. |
 | appointments | 20261115154936; schedule link; department/service is followed through that schedule | Patient owns via user_id; schedule joins department/service. Patient history, admin monitor, staff check-in | Retain all IDs/status/history. Legacy appointments without department link stay unassigned. Approval does not create a queue. |
-| queue_records, queue_counters, walkin_registrations | Base queue records 20261115154936; department-scoped fields, counters and walk-ins 20261203100000 | Queue → appointment or walk-in; optional department/service links; daily numbering and FIFO/priority indexes. Staff/admin/public/patient views | Existing General rows remain with null department/service. Never backfill them into a department without verified source evidence. |
+| queue_records, queue_counters, walkin_registrations | Base queue records 20261115154936; department-scoped fields, counters and walk-ins 20261203100000 | Queue â†’ appointment or walk-in; optional department/service links; daily numbering and FIFO/priority indexes. Staff/admin/public/patient views | Existing General rows remain with null department/service. Never backfill them into a department without verified source evidence. |
 | notifications | 20261115154936 plus notification helper/action RPCs | Recipient user/role; patient notifications; announcements | Preserve records. Public queue projection never returns notifications. |
 | activity_logs | 20261115154936 plus admin/staff audit writes | Actor, action, entity and JSON details; admin activity view | Append-only operational history; preserve. |
 | system_settings | 20261115154936, check-in and proof settings 20261203140000 | Admin-only access; check-in and proof-policy controls | Review existing values; no hospital-specific value is invented. |
 | private schema helpers | Base auth/queue/audit helpers 20261115154936; Manila business date 20261202130000; department authorization helpers 20261203100000 | Called by triggers/RPCs; function ownership/search paths/grants matter | Keep private schema non-exposed; do not grant client roles broad access. |
-| Indexes, foreign keys, unique/check constraints, triggers | Exact SQL in canonical migration blocks | Protect service/department identity, daily queue numbering, duplicate check-in, profile creation/sync and delete-history behavior | Preflight existing duplicates/orphans before adding constraints. Do not bypass failed preflights. |
+| Indexes, foreign keys, unique/check constraints, triggers | Archived SQL snapshot; compare against current migration files | Protect service/department identity, daily queue numbering, duplicate check-in, profile creation/sync and delete-history behavior | Preflight existing duplicates/orphans before adding constraints. Do not bypass failed preflights. |
 
 Core invariants: department-specific schedules and service pairs must agree; queue department/service must agree with the linked appointment schedule or walk-in service; appointments link to schedules; historical General queue rows may intentionally have null department/service; queue rows are created on check-in, not approval; capacity is enforced transactionally; staff permissions come only from active assignments; public output contains queue numbers and labels only.
 
@@ -146,7 +146,7 @@ The embedded SQL is authoritative for exact definitions. Where a file has no exp
 |---|---|---|---|
 | 20261115154936 initial schema | Confirm this is a genuinely empty/new schema or exact baseline is absent; inspect Auth extensions/triggers and all colliding objects. Never run on populated hosted tables. | Expected 8 base tables, triggers/helpers/RLS/policies and RPC identities; validate no existing records were replaced. | Never drop baseline tables; revert only specific functions/policies after dependency review. |
 | 20261116013759 phase B | Confirm base users/schedules/appointments and exact existing slot/book function signatures. | Profile update and slot functions, ownership checks and authenticated-only grants; profile data unchanged. | Restore prior function body/grants only; retain all account rows. |
-| 20261116083223 patient terminology | Exact get_available_slots(date) signature/result/owner/config/ACL and predecessor history; OPERATIONS reports it may be missing, not verified. | Same identity and return columns; authenticated-only execution; no row changes. | Restore original function from phase B with owner/search_path/ACL intact. |
+| 20261116083223 patient terminology | Exact get_available_slots(date) signature/result/owner/config/ACL and predecessor history; Production history supplied for this review records version 20261116083223 as absent; its source remains a review-only draft and is not part of the active migration chain. | Same identity and return columns; authenticated-only execution; no row changes. | Restore original function from phase B with owner/search_path/ACL intact. |
 | 20261116085254 admin operations | Verify baseline helpers/tables/columns and absence of duplicate RPC identities. | Admin summary/list/settings signatures, results, grants and internal admin checks. | Function-only correction; keep logs/settings/users. |
 | 20261202120000 booking calendar | Verify exact old schedule/admin schedule functions; booking_periods and schedules.is_published absent or exact compatible shape; check duplicate dates/slots. | booking_periods constraints/RLS, publication RPCs/calendar returns, authenticated admin checks; schedule/appointment/queue IDs unchanged. | Retain publication flags/history; do not drop month records or publication data. |
 | 20261202130000 Manila check-in | Verify prior admin_decide/check-in signatures, helper dependencies, owners/ACLs and status values. | private.queueease_today() uses Asia/Manila; admin decision and check-in preserve transaction and do not create queue on approval. | Restore only reviewed prior function bodies; do not revert to unsafe status/queue behavior. |
@@ -160,11 +160,11 @@ The embedded SQL is authoritative for exact definitions. Where a file has no exp
 | 20261203170000 patient history | Run file preflight for tables and user/schedule/service relationship column types; compare appointment and General queue IDs. | Zero-arg own-history jsonb result, auth.uid filter, authenticated-only execute, no historical reassignment. | Function-only correction; retain all appointment/queue history. |
 Rollback is forward-correction oriented. Do not drop tables, foreign keys, functions still referenced, or history-bearing records. Prepare a new reviewed migration to correct function bodies/grants while preserving audit/assignment/appointment/queue rows. For 20261203160000, restoring previous RPC bodies is appropriate only if no account actions ran; preserve audit and assignment history regardless.
 
-## Complete canonical migration package
+## Archived embedded migration snapshot (14 files; historical reference only)
 
-Each SQL block below is the exact local file, including comments, internal preflights, transactions, DDL, RLS/grants and any schema-cache notify. This is a source package for comparison and selective staging, not a replay script.
+The SQL blocks below reproduce an earlier package snapshot. They are not guaranteed to match the current migration files and must not be treated as authoritative source for deployment. Use the actual files under `supabase/migrations/` for current review. This archive is reference material only, not a replay script.
 
-### Migration 1/14 — 20261115154936_queueease_initial_schema.sql
+### Migration 1/14 â€” 20261115154936_queueease_initial_schema.sql
 
 **Safety:** Check hosted migration history first; never rerun an applied file. The exact SQL follows.
 
@@ -766,7 +766,7 @@ begin
   if p_service_date is null or p_service_date < private.queueease_today()
      or p_time_slot is null or btrim(p_time_slot) = '' or char_length(btrim(p_time_slot)) > 80
      or p_capacity is null or p_capacity < 1 or p_capacity > 500 or p_is_available is null then
-    raise exception using errcode = '22023', message = 'Provide a future/today date, valid time slot, capacity 1–500, and availability.';
+    raise exception using errcode = '22023', message = 'Provide a future/today date, valid time slot, capacity 1â€“500, and availability.';
   end if;
 
   perform pg_advisory_xact_lock(hashtextextended(
@@ -1257,7 +1257,7 @@ commit;
 
 ~~~
 
-### Migration 2/14 — 20261116013759_queueease_phase_b_user_operations.sql
+### Migration 2/14 â€” 20261116013759_queueease_phase_b_user_operations.sql
 
 **Safety:** Check hosted migration history first; never rerun an applied file. The exact SQL follows.
 
@@ -1462,7 +1462,7 @@ commit;
 
 ~~~
 
-### Migration 3/14 — 20261116083223_queueease_patient_terminology.sql
+### Migration 3/14 â€” 20261116083223_queueease_patient_terminology.sql
 
 **Safety:** Check hosted migration history first; never rerun an applied file. The exact SQL follows.
 
@@ -1542,7 +1542,7 @@ commit;
 -- and authenticated-only EXECUTE grant.
 ~~~
 
-### Migration 4/14 — 20261116085254_queueease_admin_operations.sql
+### Migration 4/14 â€” 20261116085254_queueease_admin_operations.sql
 
 **Safety:** Check hosted migration history first; never rerun an applied file. The exact SQL follows.
 
@@ -1811,7 +1811,7 @@ commit;
 
 ~~~
 
-### Migration 5/14 — 20261202120000_queueease_patient_booking_calendar.sql
+### Migration 5/14 â€” 20261202120000_queueease_patient_booking_calendar.sql
 
 **Safety:** Check hosted migration history first; never rerun an applied file. The exact SQL follows.
 
@@ -2202,7 +2202,7 @@ commit;
 
 ~~~
 
-### Migration 6/14 — 20261202130000_queueease_checkin_manila_time.sql
+### Migration 6/14 â€” 20261202130000_queueease_checkin_manila_time.sql
 
 **Safety:** Check hosted migration history first; never rerun an applied file. The exact SQL follows.
 
@@ -2377,7 +2377,7 @@ commit;
 
 ~~~
 
-### Migration 7/14 — 20261203100000_queueease_department_checkin_workflows.sql
+### Migration 7/14 â€” 20261203100000_queueease_department_checkin_workflows.sql
 
 **Safety:** Check hosted migration history first; never rerun an applied file. The exact SQL follows.
 
@@ -3000,7 +3000,7 @@ commit;
 
 ~~~
 
-### Migration 8/14 — 20261203110000_queueease_portal_read_operations.sql
+### Migration 8/14 â€” 20261203110000_queueease_portal_read_operations.sql
 
 **Safety:** Check hosted migration history first; never rerun an applied file. The exact SQL follows.
 
@@ -3058,7 +3058,7 @@ commit;
 
 ~~~
 
-### Migration 9/14 — 20261203120000_queueease_patient_live_queue.sql
+### Migration 9/14 â€” 20261203120000_queueease_patient_live_queue.sql
 
 **Safety:** Check hosted migration history first; never rerun an applied file. The exact SQL follows.
 
@@ -3114,7 +3114,7 @@ commit;
 
 ~~~
 
-### Migration 10/14 — 20261203130000_queueease_training_catalog_descriptions.sql
+### Migration 10/14 â€” 20261203130000_queueease_training_catalog_descriptions.sql
 
 **Safety:** Check hosted migration history first; never rerun an applied file. The exact SQL follows.
 
@@ -3183,7 +3183,7 @@ commit;
 
 ~~~
 
-### Migration 11/14 — 20261203140000_queueease_admin_queue_snapshot_and_activity.sql
+### Migration 11/14 â€” 20261203140000_queueease_admin_queue_snapshot_and_activity.sql
 
 **Safety:** Check hosted migration history first; never rerun an applied file. The exact SQL follows.
 
@@ -3342,7 +3342,7 @@ notify pgrst, 'reload schema';
 
 ~~~
 
-### Migration 12/14 — 20261203150000_queueease_snapshot_scope_corrections.sql
+### Migration 12/14 â€” 20261203150000_queueease_snapshot_scope_corrections.sql
 
 **Safety:** Check hosted migration history first; never rerun an applied file. The exact SQL follows.
 
@@ -3437,7 +3437,7 @@ commit;
 
 ~~~
 
-### Migration 13/14 — 20261203160000_queueease_staff_account_management.sql
+### Migration 13/14 â€” 20261203160000_queueease_staff_account_management.sql
 
 **Safety:** Check hosted migration history first; never rerun an applied file. The exact SQL follows.
 
@@ -3562,7 +3562,7 @@ notify pgrst,'reload schema';
 
 ~~~
 
-### Migration 14/14 — 20261203170000_queueease_patient_appointment_history.sql
+### Migration 14/14 â€” 20261203170000_queueease_patient_appointment_history.sql
 
 **Safety:** Check hosted migration history first; never rerun an applied file. The exact SQL follows.
 
@@ -3631,7 +3631,7 @@ notify pgrst,'reload schema';
 
 ### Required active function: admin-invite-staff
 
-config.toml sets verify_jwt = true. It requires users/administrators authorization tables and admin_set_staff_role(uuid,boolean). The function accepts POST from allowed origins, validates the bearer token with Auth, confirms active admin profile and active administrators row, sends an Auth invitation, and then calls the caller-authorized staff-role RPC. The service role is server-only.
+`supabase/config.toml` sets `verify_jwt = true`. The current function source accepts a staged invitation UUID, validates the bearer token and active administrator profile/row, reads staged invitation details, claims the invitation through the service client, sends Auth email with the fixed GitHub Pages redirect, then invokes service-role claim/activation/release RPCs through the shared workflow helper. The service-role secret is read only from Edge Function environment and is not part of frontend code. Production has `admin-invite-staff` deployed and ACTIVE at version 2 with JWT verification enabled; `login-with-mobile` is not deployed. Auth SMTP/template settings and invitation email delivery or acceptance have not been verified. Production check-in remains disabled and the priority proof policy remains unset. This source review does not establish successful production invitation behavior.
 
 Required Edge Function environment variable names (no values included):
 - SUPABASE_URL
@@ -3649,7 +3649,7 @@ Auth and dashboard settings:
    supabase functions deploy admin-invite-staff --project-ref thwuxazrlrkcfjjvozab
 7. Smoke-test with an authorized test admin and controlled test inbox. Do not invite real staff without approval.
 
-### Complete required Edge Function source: supabase/functions/admin-invite-staff/index.ts
+### Archived Edge Function source excerpt (not current source): admin-invite-staff
 
 ~~~typescriptimport { createClient } from 'https://esm.sh/@supabase/supabase-js@2.119.0'
 import { getCorsHeaders, isAllowedCorsPreflight } from '../_shared/cors.js'
@@ -3791,9 +3791,9 @@ export function isAllowedCorsPreflight(requestedMethod, requestedHeaders = '') {
 }
 ~~~
 
-The required function imports the shared CORS module above; it does not import normalizePhilippineMobile.js.
+This excerpt is not the current function source and omits the shared invitation workflow module. Review `supabase/functions/admin-invite-staff/index.ts` and its imported dependencies as the current source of truth. The presence of this archived excerpt does not prove production deployment.
 
-## Deferred Edge Function — do not deploy
+## Deferred Edge Function â€” do not deploy
 
 login-with-mobile is present in supabase/functions/login-with-mobile/index.ts and config.toml has verify_jwt=false. The active frontend uses email/password and never invokes it. This endpoint requires a separately approved shared atomic rate-limit service plus QUEUEEASE_PHONE_RATE_LIMIT_URL, QUEUEEASE_PHONE_RATE_LIMIT_SECRET and QUEUEEASE_PHONE_RATE_LIMIT_HMAC_KEY. It is not part of the current deployment. Do not set these values or deploy the function as part of this handoff.
 
@@ -3819,9 +3819,9 @@ Never execute test setup/seeds against the hosted project.
 
 ## Unresolved live-only dependencies and risks
 
-- Hosted schema/migration history/ACL/RLS/data must be read by ChatGPT's connected Supabase tools; this local handoff cannot assert hosted state.
+- Production facts supplied for the current review include the migration versions named above. This handoff does not establish complete migration parity or end-to-end production behavior.
 - No actual department/service catalog, operational rules, cancellation policy, or priority proof policy is invented here. An administrator must provide approved values.
 - Reconcile historic migration prerequisites (including patient terminology history) before selecting a deployment subset.
 - Invitation email needs valid Auth redirect/template/SMTP configuration and a dedicated test.
-- SQL workflow tests need Docker/local Supabase; use an isolated project/branch for SQL verification before production.
-- This document contains the complete canonical local migration SQL verbatim but is not evidence those files are safe to apply to the hosted project without reconciliation.
+- The isolated SQL workflow suite was previously reported as passing; this handoff does not claim it was rerun for this documentation pass or that production workflows passed.
+- This document contains an archived 14-migration SQL snapshot; it is not the current canonical manifest and must not be used instead of the current migration directory.

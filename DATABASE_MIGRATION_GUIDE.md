@@ -1,20 +1,22 @@
 # Database Migration Guide
 
-**No migration was applied to the live Supabase project.** Do not run a blanket production push.
+This guide describes the current local migration directory and verified production history facts supplied for QueueEase. It is not authorization to apply SQL. Preserve production users, appointments, queue records, and history. Do not use blanket supabase db push, migration repair, reset, or migration replay to bypass discrepancies.
 
-## Local migration sequence
+## Current local migration directory
 
-1. Inspect hosted `supabase_migrations.schema_migrations`, schema objects, function signatures, grants, and RLS policies read-only.
-2. Reconcile the initial QueueEase schema and Phase B user-operation migrations with the hosted database. The Phase 1 calendar migration explicitly requires `get_available_slots(date)`, `book_appointment(date,text,text,text)`, and `admin_upsert_schedule(date,text,integer,boolean)`.
-3. Review `supabase/migrations/20261202120000_queueease_patient_booking_calendar.sql`. It adds the `is_published` schedule field and `booking_periods` table; it preserves existing schedule/appointment rows and defaults existing/new schedules to unpublished.
-4. Review `supabase/migrations/20261202130000_queueease_checkin_manila_time.sql`. It updates business-day calculation, removes queue creation from appointment decisions, and adds an admin-only same-day check-in RPC.
-5. Apply only to a disposable/non-production Supabase project after the SQL has been reviewed. Run migration-specific integration tests there.
+There are 17 ordered SQL files under supabase/migrations/. Inspect that directory and supabase/OPERATIONS.md for the complete filenames and dependency notes before any change. The invitation workflow SQL is locally named 20261203180000_queueease_admin_staff_invitation_workflow.sql; production records the corresponding reviewed workflow at 20261204051736. The hospital-wide admin queue migration is locally named/versioned 20261204060410 and is recorded as applied in production. The local 20261204100000 staff-inventory forward migration remains separate; do not infer its production status from its presence.
 
-## Compatibility and recovery notes
+## Migration-history discrepancies and safe handling
 
-- The check-in migration depends on the initial schema and Phase 1 migration. It must not be applied if hosted signatures or objects differ without reconciliation.
-- Existing approved appointments are not automatically assigned a queue number by the new approval function. Existing historical queue rows remain untouched.
-- `appointment_id` is already unique in `queue_records`; this supports duplicate admission prevention. The new RPC also locks the queue day before generating a number.
-- `private.queueease_today()` previously used Asia/Taipei. The new definition uses Asia/Manila; this affects later RPC business-date checks, not stored timestamps.
-- The migration only supports `General`, matching the active schema. It does not add staff or department authorization.
-- Rollback should be performed only by a DBA after backup and review. Reverting the approval RPC to its previous body would restore the unwanted approval-time queue creation; prefer forward correction over casual rollback.
+- Production records remote-only historical version 20261203051949_queueease_admin_snapshot_staff_role_filter; its original SQL source has not been recovered. Do not fabricate a file, delete/revert its registry entry, or mark a substitute as that migration.
+- Production records the invitation workflow as version 20261204051736; the local equivalent is named/versioned 20261203180000. Do not replay the local file as another migration without an approved, reviewed history reconciliation.
+- Production also records 20261204060410 for the hospital-wide admin queue snapshot.
+- A complete current remote/local version comparison has not been established by this document. Obtain an authorized read-only migration list and reconcile exact versions and names before considering any future SQL deployment.
+
+The missing historical source is a migration-history/CLI deployment blocker until an authoritative artifact or approved reconciliation strategy exists. Do not use blanket push, --include-all, repair, reset, or direct registry edits as a shortcut. A frontend-only Pages build/deployment does not apply database migrations, but requires its own review and approval.
+
+## Data preservation and verification
+
+Before any approved database change, capture an authorized baseline of relevant object definitions, grants, RLS, constraints, and record identities/counts. Review one migration at a time, verify exact preconditions and preservation effects, and stop on any mismatch. Never replay an applied migration. The local SQL workflow suite runs against an isolated disposable database; its pass does not prove production migration parity or behavior.
+
+The invitation workflow migration adds invitation-ledger and activation behavior and is tested locally in isolation. Production has `admin-invite-staff` deployed and ACTIVE at version 2 with JWT verification enabled; `login-with-mobile` is not deployed. Auth SMTP/template configuration and actual email delivery are unverified; successful email delivery and staff acceptance have not been tested end-to-end. See supabase/OPERATIONS.md for current cautions and verification queries.

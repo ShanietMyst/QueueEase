@@ -2,20 +2,21 @@
 
 ## Implementation status
 
-The default React entry selects the Supabase-backed `LiveApp`. The active UI and local SQL chain cover patient registration/sign-in, catalog and published-calendar browsing, appointment booking/review/cancellation, assigned staff check-in and walk-ins, department queue operations, patient live queue tracking, hospital-wide administration, and a privacy-limited public display. A separate local demo can be enabled with `VITE_QUEUEEASE_DATA_MODE=demo`; it is not used as an automatic backend fallback.
-
-Database authorization is implemented in SQL functions and RLS policies: patients act on their own records; staff operations check department assignment and permissions; administrator operations check the admin role; public projections return queue numbers and public department/service names only. Appointment approval is separate from check-in. Successful check-in stores the queue priority snapshot. Senior and PWD share priority over Regular with FIFO within each group. The proof policy stays unset pending hospital approval.
+The active React entry mounts src/ActiveApp.jsx, which selects Supabase-backed src/demo/LiveApp.jsx by default; browser demo mode is opt-in through VITE_QUEUEEASE_DATA_MODE=demo. Source code and local tests cover patient, staff, and administrator workflows, but source-level implementation and isolated tests do not establish live production end-to-end behavior. Database operations use SQL authorization and RLS definitions. Appointment approval does not generate a queue number; check-in is separate. Production check-in remains disabled, and the priority proof policy remains unset pending hospital approval. Queue priority uses the stored snapshot, with Senior/PWD ahead of Regular and FIFO within each group.
 
 ## Validation status
 
-- `npm.cmd run build`: PASS; Vite emitted a bundle-size advisory for the JavaScript chunk.
-- `npm.cmd run lint`: PASS.
-- `npm.cmd test`: PASS, 11 files / 82 tests.
-- `supabase/tests/run_local_workflow_tests.ps1`: BLOCKED; Docker Desktop's Linux engine was not running. The SQL migrations, RLS assertions, transition/failure cases, concurrency check, and security-definer audit have not been executed in this environment.
-- Hosted Supabase migration status, schema, credentials, and workflows: NOT VERIFIED.
-- Hosted migrations, GitHub push, and deployment: NOT PERFORMED.
+Fresh local verification on 2026-12-04:
 
-The local source is implemented and frontend-validated. It is not yet a verified hosted system or a fully SQL-validated defense deployment. The user-provided hosted baseline (three recorded migrations and eight public tables) lacks the full catalog/history needed to identify exact missing objects. Use [the operations runbook](supabase/OPERATIONS.md) for the read-only preflight, then run the isolated SQL suite before considering deployment.
+- npm.cmd test: PASS, 17 files / 116 tests.
+- npm.cmd run lint: PASS.
+- npm.cmd run build -- --mode github-pages: PASS.
+- Isolated SQL workflow suite: previously reported PASS; not rerun for this documentation pass. This exercises a disposable local database, not production.
+- Browser-based end-to-end workflow and live patient booking/availability: NOT VERIFIED.
+- Production facts supplied for this review identify selected project and migration/function state; they do not establish live booking, email delivery, or end-to-end workflow success.
+- GitHub Pages deployment and production changes: NOT PERFORMED in this pass.
+
+Frontend tests include fixtures and mocked adapter responses. They do not establish production authorization, persistence, current availability, email delivery, or a successful browser workflow. Use the operations runbook for migration-history and deployment cautions.
 
 ## Defense walkthrough
 

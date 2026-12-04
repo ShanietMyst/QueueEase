@@ -18,10 +18,11 @@ The active React entry point (`src/ActiveApp.jsx`) defaults to Supabase-backed `
 12. `20261203051717_queueease_staff_account_management_20261203160000.sql`
 13. `20261203051757_queueease_patient_appointment_history_20261203170000.sql`
 14. `20261203154136_queueease_revoke_legacy_staff_role_rpc.sql`
-15. `20261203180000_queueease_admin_staff_invitation_workflow.sql` (not applied remotely)
-16. `20261204100000_queueease_admin_staff_inventory_filter_forward.sql` (new forward-only local correction; not applied remotely)
+15. `20261203180000_queueease_admin_staff_invitation_workflow.sql` (local equivalent of production version `20261204051736`; do not replay as pending)
+16. `20261204060410_queueease_admin_hospital_queue_snapshot.sql` (production records this version as applied)
+17. `20261204100000_queueease_admin_staff_inventory_filter_forward.sql` (separate local forward correction; production status not asserted)
 
-The supplied remote history has an additional applied `20261203051949_queueease_admin_snapshot_staff_role_filter` entry between local items 13 and 14, but no source file was recovered. Do not recreate or label any local file as that original migration. The new item 16 is a separately named, forward-only correction: on a fresh local chain it changes only the `admin_portal_snapshot().staff` predicate to active `role='staff'`; when run against the verified hosted definition it verifies the filter and leaves the function body unchanged. It verifies that CREATE OR REPLACE retained the original ACL and does not change permissions. It is not proof of the remote-only migration's original SQL and does not resolve the missing-history CLI discrepancy. Do not use migration repair, placeholder files, or `--include-all` to bypass that discrepancy. The directory remains blocked for a production CLI dry-run until the missing remote version is reconciled from an authoritative source or an approved migration-history strategy is established.
+Production records remote-only applied version `20261203051949_queueease_admin_snapshot_staff_role_filter`; its original local SQL source was not recovered. Do not fabricate it or alter its migration registry entry. Production also records the staff invitation workflow as version `20261204051736`, while this local branch contains the equivalent migration under version `20261203180000`. Do not treat the local filename as another pending production migration or replay it without an explicitly approved history reconciliation. The local `20261204100000_queueease_admin_staff_inventory_filter_forward.sql` is a separate forward correction; its production application status is not asserted here. The production hospital-wide queue snapshot is recorded as `20261204060410`. Verified production settings show `queueease_checkin_enabled=false` and an unset/blank `queueease_priority_proof_policy`. Production has `admin-invite-staff` deployed and ACTIVE at version 2 with JWT verification enabled; `login-with-mobile` is not deployed. Auth SMTP/template settings and actual invitation delivery remain unverified. These facts do not constitute a complete live/local migration-list reconciliation. Do not use migration repair, placeholder files, `--include-all`, or blanket `db push` to bypass discrepancies.
 
 The local patient-terminology SQL is preserved outside the CLI migration directory at `supabase/drafts/20261116083223_queueease_patient_terminology_history_gap_review_only.sql`. Its version is absent from remote history. It changes only `public.get_available_slots(date)`. The local Phase B version says “student”; the terminology draft changes that to “patient” and changes the past-date message to mention the QueueEase timezone. The later booking-calendar migration replaces the same function, retains the patient wording, but uses a different past-date message and adds published-period/capacity behavior. Replaying the terminology file after that later migration would regress the function, so do not put it back into `supabase/migrations/` or apply it as-is. The exact current hosted `get_available_slots(date)` definition still needs read-only comparison before this history discrepancy can be closed. Other files under `supabase/drafts/` are an alternative historical migration design; **do not combine them with this chain**.
 
@@ -96,14 +97,9 @@ Run local SQL validation after starting Docker Desktop's Linux engine:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\supabase\tests\run_local_workflow_tests.ps1
 ```
 
-Before any hosted mutation, complete the read-only history/catalog baseline below, compare every migration precondition and data-preservation check, and obtain explicit deployment approval. If the project is linked, these CLI commands inspect the migration list and show the planned push without applying it:
+Before any hosted mutation, complete the read-only history/catalog baseline below, compare every migration precondition and data-preservation check, and obtain explicit deployment approval. For a read-only history review, use an authorized migration-list inspection and compare every version/name with the local directory. Do not run `supabase db push` or its dry-run option while the missing historical source and invitation version mismatch remain unreconciled.
 
-```powershell
-npx.cmd supabase migration list --remote
-npx.cmd supabase db push --dry-run --remote
-```
-
-Do not run `npx.cmd supabase db push --remote` until local SQL validation, remote preflight, ordered migration review, and explicit approval are complete. No migration has been applied to the hosted project by this work.
+These notes are not authorization to mutate production. The supplied production facts include applied versions `20261203051949`, `20261204051736`, and `20261204060410`; no SQL was applied as part of this documentation review.
 
 These procedures are for the local initial schema file `supabase/migrations/20261115163846_queueease_initial_schema_20261115154936.sql` (remote version `20261115163846`). Do not run them until the migration has been approved and applied. Use the Supabase Dashboard SQL Editor as the project owner; never put a database owner credential or Supabase `service_role` key in the frontend.
 
@@ -289,10 +285,10 @@ All drafts use transactions, so a failed migration should roll back its own inco
 
 ### 5. Remaining deployment blockers
 
-- Reconcile the full hosted migration list against local files, including remote-only `20261203051949`, the absent local history for `20261116083223`, and whether the terminology function effect is already present. Obtain the original SQL for `20261203051949`; do not synthesize it.
-- Confirm the local `20261203154136` hotfix content matches the already-applied remote migration through an authoritative deployment artifact; the matching version/name alone does not prove content identity.
-- Obtain the full read-only catalog output for schema, policies, grants, function owners/configuration, event triggers, sequences, constraints, and data checks. The previous local-only session did not connect to Supabase.
-- Confirm the hosted `public.rls_auto_enable()` signature/owner/return type/event-trigger binding matches Phase 1.1's fail-closed preflight.
-- Confirm every phase's preflight against the live database and record post-migration preservation checks. Until then this sequence is **not deployment-ready**.
+- The original source for production-only `20261203051949` remains unrecovered; do not recreate it.
+- The production invitation migration version `20261204051736` differs from the local equivalent version `20261203180000`. Establish an approved history reconciliation before any CLI migration operation.
+- The full current hosted migration list has not been reconciled against all local files in this document.
+- Production object presence does not verify current booking availability, booking success, invitation email delivery, or full browser workflows.
+- The local SQL suite is isolated testing evidence, not production parity evidence.
 
 Run the selected migrations in a controlled maintenance window. Keep booking, walk-in registration, and queue mutations paused until Phase 1.1 and the post-migration checks have completed; intermediate drafts intentionally establish prerequisites in stages and are not a substitute for the final access rules.

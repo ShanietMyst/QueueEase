@@ -1,15 +1,13 @@
 # Frontend Test Results
 
-Checks performed locally on 2026-12-02. No authenticated Supabase session or database connection was established; read-only API schema inspection returned HTTP 401.
+Fresh local checks performed on 2026-12-04 against the release candidate:
 
-| Check | Result | Evidence |
+| Check | Result | Evidence / scope |
 |---|---|---|
-| `npm.cmd test` | PASS | 8 files, 54 tests passed; includes green/red/gray calendar fixtures, department/service isolation, partial/full capacity, unpublished/disabled/closed/out-of-window/past/deadline states, capacity status policy, Manila date boundary, and fail-closed backend interface, plus existing demo workflow tests. |
-| `npm.cmd run lint` | PASS | ESLint completed without errors. |
-| `npm.cmd run build` | PASS WITH WARNING | Vite production build succeeded; JS 535.24 kB and CSS 60.86 kB (uncompressed). Vite reported the JavaScript chunk exceeds its 500 kB advisory threshold. |
-| Browser-based visual review | NOT RUN | No browser automation/browser inspection tool was available in the session. |
-| Manual four-portal E2E in browser | NOT RUN | Workflow behavior is unit-tested at the demo reducer level; visual interaction testing remains for human review. |
-| Supabase integration / RLS | BLOCKED / NOT IMPLEMENTED | Hosted schema/API inspection returned HTTP 401; no backend adapter or migration was applied. |
+| npm.cmd test | PASS | 17 files, 116 tests. Includes calendar fixture/classifier and mocked adapter tests plus existing component/domain tests. |
+| npm.cmd run lint | PASS | ESLint completed without errors. |
+| npm.cmd run build -- --mode github-pages | PASS | GitHub Pages mode production build completed. |
+| Browser visual review / manual portal E2E | NOT RUN | No browser workflow was exercised in this verification. |
+| Live Supabase booking, availability, and RLS workflow | NOT VERIFIED | Tests use local fixtures/mocks and do not query production. |
 
-The suite includes calendar rule functions, the fail-closed gateway contract, and demo reducer actions/selectors; it does not exercise actual pointer/keyboard interaction in a browser. Responsive layouts were implemented in CSS but not inspected in a rendered browser at each breakpoint.
-
+Calendar fixture tests cover normalized availability states and date/capacity rules. Supabase adapter tests mock RPC responses and verify mapping, calls, and error handling. They do not prove deployed RPC signatures, production grants/RLS, current catalog or availability, persistence, or successful booking. The isolated SQL suite is separate and is not a browser or production integration test.
