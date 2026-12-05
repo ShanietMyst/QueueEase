@@ -189,14 +189,14 @@ describe('Supabase adapter boundary', () => {
     await adapter.staff.checkInAppointment(15)
     await adapter.staff.callNext(9)
     await adapter.staff.updateQueueStatus(33, 'Completed')
-    await adapter.staff.registerWalkin({ serviceId: 8, fullName: 'Walk-in Fixture' })
+    await adapter.staff.registerWalkin({ serviceId: 8, fullName: 'Walk-in Fixture', contactNumber: '09123456789', email: 'walkin@example.invalid', requestedPriorityType: 'PWD', requestId: 'a7657703-3d4c-4bf6-bdee-6a8c130c8084' })
     expect(client.rpc.mock.calls).toEqual([
       ['admin_decide_appointment', { p_appointment_id: 15, p_status: 'Confirmed' }],
       ['admin_set_checkin_enabled', { p_enabled: true }],
       ['staff_check_in_appointment', { p_appointment_id: 15 }],
       ['staff_advance_department_queue', { p_department_id: 9 }],
       ['staff_set_department_queue_status', { p_queue_id: 33, p_status: 'Completed' }],
-      ['staff_register_walkin', { p_service_id: 8, p_full_name: 'Walk-in Fixture', p_contact_number: '', p_email: '' }],
+      ['staff_register_walkin', { p_service_id: 8, p_full_name: 'Walk-in Fixture', p_contact_number: '09123456789', p_email: 'walkin@example.invalid', p_requested_priority_type: 'PWD', p_request_id: 'a7657703-3d4c-4bf6-bdee-6a8c130c8084' }],
     ])
     expect(JSON.stringify(client.rpc.mock.calls)).not.toContain('patient_user_id')
   })

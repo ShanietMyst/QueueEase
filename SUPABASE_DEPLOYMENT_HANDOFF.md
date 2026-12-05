@@ -75,7 +75,7 @@ Argument names below are PostgREST named parameters. SQL types are PostgreSQL id
 | staff_check_in_appointment(bigint) | 20261203100000 | staff.checkInAppointment | authenticated; assignment/capability checked; duplicate rejected; queue created only here |
 | staff_advance_department_queue(bigint) | 20261203100000 | staff.callNext | authenticated; active department assignment and queue permission; priority then FIFO |
 | staff_set_department_queue_status(bigint,text) | 20261203100000 | staff.updateQueueStatus | authenticated; queue department assignment and status transition checked |
-| staff_register_walkin(bigint,text,text,text) | 20261203100000 | staff.registerWalkin | authenticated; assigned service department and check-in setting validated |
+| staff_register_walkin(bigint,text,text,text,text,uuid) | 20261205090000 | staff.registerWalkin | authenticated; assigned service department and check-in setting validated; requested category stays separate from Regular queue priority until policy-backed verification; request UUID provides idempotent retry |
 | public_department_queue_snapshot() | 20261203100000, refined 20261203140000 | publicDisplay.snapshot | anon, authenticated; queue numbers/labels only; no identity/contact/appointment fields |
 | public_queue_snapshot() | Base 20261115154936, refined 20261203150000 | Not called by active adapter; retained compatibility/test RPC | anon, authenticated; legacy-shaped public-safe JSON |
 

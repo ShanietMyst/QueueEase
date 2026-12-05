@@ -10,6 +10,7 @@ import { useFeedback } from '../components/useFeedback'
 import { userSafeMessage } from '../components/feedbackMessages'
 import { acquireActionLock, hasRequiredText, isValidPasswordConfirmation } from './adminFormValidation'
 import { requiresStaffInvitationPasswordSetup } from './invitationSetup'
+import { prepareWalkinRegistrationRequest, retireWalkinRegistrationRequest, startNewWalkinRegistrationRequest } from './walkinRegistrationRequest'
 import { summarizeAdminOperations } from './adminReports'
 import { activityActionLabel, activityActorLabel, filterActivityRows, formatActivityDate, summarizeActivityDetails } from './activityPresentation'
 import { Badge, Button, Empty, Field, Icon, Panel, PortalLayout, SectionHeading, Table } from './ui'
@@ -600,7 +601,9 @@ function StaffLivePortal({ actor, page, setPage, onLogout }) {
   const [appointmentSearch, setAppointmentSearch] = useState('')
   const [appointmentDateFilter, setAppointmentDateFilter] = useState('all')
   const [queueStatusFilter, setQueueStatusFilter] = useState('active')
-  const [walkin, setWalkin] = useState({ serviceId:'', fullName:'', contactNumber:'', email:'' })
+  const [walkin, setWalkin] = useState({ serviceId:'', fullName:'', contactNumber:'', email:'', requestedPriorityType:'Regular' })
+  const [walkinRequestError, setWalkinRequestError] = useState('')
+  const [walkinRequestMismatch, setWalkinRequestMismatch] = useState(false)
   const snapshot = data.data || { assignments:[],departments:[],services:[],appointments:[],queues:[] }
   const selected = snapshot.departments.find((d) => String(d.id) === String(departmentId)) || snapshot.departments[0]
   useEffect(() => {
@@ -630,6 +633,53 @@ function StaffLivePortal({ actor, page, setPage, onLogout }) {
     : queueStatusFilter === 'active'
       ? ['Waiting', 'Serving', 'Skipped'].includes(queue.status) && queue.service_date === manilaDateString()
       : queue.status === queueStatusFilter)
+  async function submitWalkin(event) {
+    event.preventDefault()
+    setWalkinRequestError('')
+    let pending
+    try {
+      pending = await prepareWalkinRegistrationRequest(actor.id, walkin)
+    } catch (error) {
+      setWalkinRequestError(errorText(error) || 'Could not preserve this registration for a safe retry.')
+      setWalkinRequestMismatch(false)
+      return
+    }
+    if (!pending.matchesPending) {
+      setWalkinRequestError('A previous walk-in request is pending with different details. Restore the original details to retry it, or explicitly start a new registration after checking whether the earlier request succeeded.')
+      setWalkinRequestMismatch(true)
+      return
+    }
+    setWalkinRequestMismatch(false)
+    const completed = await confirm({
+      title: 'Register walk-in?',
+      message: 'Register this walk-in for the selected service and create a Regular-priority queue entry?',
+      confirmLabel: 'Register walk-in',
+      tone: 'warning',
+      action: async () => {
+        const succeeded = await act(
+          () => adapters.staff.registerWalkin({ ...walkin, requestId: pending.requestId }),
+          'Walk-in registered.',
+        )
+        if (succeeded) retireWalkinRegistrationRequest(actor.id, pending.requestId)
+        return succeeded
+      },
+    })
+    if (completed) setWalkin({ serviceId:'', fullName:'', contactNumber:'', email:'', requestedPriorityType:'Regular' })
+  }
+  async function startFreshWalkin() {
+    return confirm({
+      title: 'Start a new walk-in registration?',
+      message: 'The previous request may already have created a queue entry. Check the department queue before continuing. Starting a new registration creates a separate request.',
+      confirmLabel: 'Start new registration',
+      tone: 'warning',
+      action: () => {
+        startNewWalkinRegistrationRequest(actor.id)
+        setWalkinRequestError('')
+        setWalkinRequestMismatch(false)
+        return true
+      },
+    })
+  }
   return <PortalLayout role="staff" actor={actor} page={page} setPage={setPage} title="Department staff" subtitle="Only assigned department records are available" mode="live" onLogout={onLogout}>
     {data.loading && <p role="status">Loading assigned departments...</p>}{data.error && <ErrorPanel error={data.error} retry={data.reload} />}
     {!data.loading && !data.error && !snapshot.departments.length && <Empty title="No active department assignments" text="Ask an administrator to assign your staff account." />}
@@ -647,7 +697,16 @@ function StaffLivePortal({ actor, page, setPage, onLogout }) {
         else action=<Button size="small" disabled={busy} onClick={()=>confirmQueueAction('Check in this appointment?','Checking in creates the appointment queue entry for this department.','Check in patient',()=>act(()=>adapters.staff.checkInAppointment(a.id),'Patient checked in.'))}>Check in</Button>
         return [a.full_name,a.purpose,a.appointment_date,a.time_slot,a.service_name,a.queue_id ? 'Already checked in' : 'Not checked in',action]
       })} /> : <Empty title={appointmentSearch || appointmentDateFilter!=='all' ? 'No matching confirmed appointments' : 'No confirmed appointments'} text="Try changing the search or date filter." />}</Panel>}
-      {(page === 'dashboard' || page === 'checkin') && <Panel title="Register walk-in" subtitle="Walk-ins are unlinked and enter the queue as Regular priority."><form className="booking-fields-demo" onSubmit={async e=>{e.preventDefault(); if(await confirm({title:'Register walk-in?',message:'Register this walk-in for the selected service and create a queue entry?',confirmLabel:'Register walk-in',tone:'warning',action:()=>act(()=>adapters.staff.registerWalkin(walkin),'Walk-in registered.')})) setWalkin({...walkin,fullName:'',contactNumber:'',email:''})}}><Field label="Service"><select required value={walkin.serviceId} onChange={e=>setWalkin({...walkin,serviceId:e.target.value})}><option value="">Select service</option>{services.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></Field><Field label="Full name"><input required value={walkin.fullName} onChange={e=>setWalkin({...walkin,fullName:e.target.value})}/></Field><Field label="Mobile number"><input value={walkin.contactNumber} onChange={e=>setWalkin({...walkin,contactNumber:e.target.value})}/></Field><Field label="Email"><input type="email" value={walkin.email} onChange={e=>setWalkin({...walkin,email:e.target.value})}/></Field><Button disabled={busy||!selected?.can_check_in||!walkin.serviceId}>Register and check in</Button></form></Panel>}
+      {(page === 'dashboard' || page === 'checkin') && <Panel title="Register walk-in" subtitle="Select a requested category. Until an approved hospital policy is configured, every walk-in enters as Regular priority."><form className="booking-fields-demo walkin-registration-form" onSubmit={submitWalkin}>
+        <Field label="Service"><select required value={walkin.serviceId} onChange={e=>{setWalkin({...walkin,serviceId:e.target.value});setWalkinRequestError('')}}><option value="">Select service</option>{services.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+        <Field label="Priority type"><select value={walkin.requestedPriorityType} onChange={e=>{setWalkin({...walkin,requestedPriorityType:e.target.value});setWalkinRequestError('')}}><option value="Regular">Regular</option><option value="Senior">Senior Citizen</option><option value="PWD">PWD</option></select></Field>
+        <Field label="Full name"><input required value={walkin.fullName} onChange={e=>setWalkin({...walkin,fullName:e.target.value})}/></Field>
+        <Field label="Mobile number"><input value={walkin.contactNumber} onChange={e=>setWalkin({...walkin,contactNumber:e.target.value})}/></Field>
+        <Field label="Email"><input type="email" value={walkin.email} onChange={e=>setWalkin({...walkin,email:e.target.value})}/></Field>
+        {walkinRequestError && <div className="walkin-priority-notice" role="alert">{walkinRequestError}{walkinRequestMismatch && <div><Button type="button" variant="outline" size="small" onClick={startFreshWalkin}>Start a new registration</Button></div>}</div>}
+        {walkin.requestedPriorityType !== 'Regular' && <p className="walkin-priority-notice" role="status">Priority verification is unavailable because the hospital has not configured an approved proof policy. This requested category will be recorded separately; the queue entry will remain Regular priority. No proof requirements are currently configured.</p>}
+        <Button disabled={busy||!selected?.can_check_in||!walkin.serviceId}>Register and check in</Button>
+      </form></Panel>}
       <Panel title="Priority verification"><p>Disabled until the hospital configures an approved proof policy. Walk-ins remain Regular priority.</p><Badge tone="orange">Policy required</Badge></Panel>
     </div>}
   </PortalLayout>

@@ -212,6 +212,8 @@ export function createSupabaseAdapters(client) {
         p_full_name: walkin.fullName,
         p_contact_number: walkin.contactNumber || '',
         p_email: walkin.email || '',
+        p_requested_priority_type: walkin.requestedPriorityType || 'Regular',
+        p_request_id: walkin.requestId,
       }),
     }),
     publicDisplay: Object.freeze({
