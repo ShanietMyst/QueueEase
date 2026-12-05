@@ -8,6 +8,8 @@
 
 The SQL blocks below are an archived snapshot of an earlier local migration package, not the current canonical migration source and not a replay script. The current ordered local files are under `supabase/migrations/`; see `supabase/OPERATIONS.md` for current inventory and known history discrepancies. Production records remote-only `20261203051949`, invitation workflow `20261204051736`, and hospital queue snapshot `20261204060410`. The local invitation equivalent is versioned `20261203180000`. The missing historical SQL is not available here. Do not fabricate or repair history, or use blanket `supabase db push`. No SQL was applied by this documentation review.
 
+The current walk-in migration, `20261205090000_queueease_walkin_priority_request_idempotency.sql`, is a separate local forward migration reported as validated on the isolated `queueease-test` project. It is pending production review/application. This branch update does not apply SQL, alter production settings/data, or establish that its production prerequisites and migration history have been reconciled.
+
 The package is additive in data intent but older baseline files are not all idempotent. “Forward-only” means do not drop/recreate tables or erase records; it does not mean it is safe to execute a historical file twice. Migrations have timestamp dependencies and some use plain CREATE TABLE/FUNCTION/POLICY. Never rerun a file already recorded as applied. Do not apply local-only test seeds to production.
 
 ## Local active application and scope
