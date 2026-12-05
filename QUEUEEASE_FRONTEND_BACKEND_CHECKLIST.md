@@ -67,7 +67,7 @@ All listed `SECURITY DEFINER` functions set a controlled `search_path` and use a
 | `administrator.assignStaff` | `admin_assign_department_staff(p_user_id uuid,p_department_id bigint,p_can_check_in boolean,p_can_verify_priority boolean,p_can_manage_queue boolean,p_active boolean)` | `20261203100000`; admin only; patient role cannot be assigned as staff |
 | `staff.portalSnapshot` | `staff_portal_snapshot()` | `20261203110000`, corrected in `20261203150000`; active assigned departments only |
 | `staff.checkInAppointment` | `staff_check_in_appointment(p_appointment_id bigint)` | `20261203100000`; confirmed appointment, permission and assignment required |
-| `staff.registerWalkin` | `staff_register_walkin(p_service_id bigint,p_full_name text,p_contact_number text,p_email text,p_requested_priority_type text,p_request_id uuid)` | `20261205090000`; authorized staff and department check-in; requested category stored separately, queue remains Regular until policy-backed verification; backend-generated queue number; request-ID replay protection |
+| `staff.registerWalkin` | `staff_register_walkin(p_service_id bigint,p_full_name text,p_contact_number text,p_email text,p_requested_priority_type text,p_request_id uuid)` | `20261205153242`; authorized staff and department check-in; requested category stored separately, queue remains Regular until policy-backed verification; backend-generated queue number; request-ID replay protection |
 | `staff.callNext` | `staff_advance_department_queue(p_department_id bigint)` | `20261203100000`; assigned department and queue permission |
 | `staff.updateQueueStatus` | `staff_set_department_queue_status(p_queue_id bigint,p_status text)` | `20261203100000`; assigned department, permission and transition validation |
 | `publicDisplay.snapshot` | `public_department_queue_snapshot()` | `20261203140000`; anon/authenticated; queue numbers and public department/service labels only |
@@ -95,7 +95,7 @@ In timestamp order, the SQL workflow runner applies:
 15. `20261203180000_queueease_admin_staff_invitation_workflow.sql`
 16. `20261204060410_queueease_admin_hospital_queue_snapshot.sql`
 17. `20261204100000_queueease_admin_staff_inventory_filter_forward.sql`
-18. `20261205090000_queueease_walkin_priority_request_idempotency.sql` (validated on the separate `queueease-test` project; pending production review/application)
+18. `20261205153242_queueease_walkin_priority_request_idempotency.sql` (validated on the separate `queueease-test` project; pending production application)
 
 The patient-terminology file is retained as a review-only draft outside `supabase/migrations/`; do not reapply it after the booking-calendar migration. Remote history also contains `20261203051949_queueease_admin_snapshot_staff_role_filter`, whose SQL source is not present locally. These remain unresolved differences; consult `supabase/OPERATIONS.md` before any production operation. Migration 18 is local and pending a separate production review; listing it here does not mean it has been applied to production.
 

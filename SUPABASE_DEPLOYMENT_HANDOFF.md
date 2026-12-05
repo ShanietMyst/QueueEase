@@ -8,7 +8,7 @@
 
 The SQL blocks below are an archived snapshot of an earlier local migration package, not the current canonical migration source and not a replay script. The current ordered local files are under `supabase/migrations/`; see `supabase/OPERATIONS.md` for current inventory and known history discrepancies. Production records remote-only `20261203051949`, invitation workflow `20261204051736`, and hospital queue snapshot `20261204060410`. The local invitation equivalent is versioned `20261203180000`. The missing historical SQL is not available here. Do not fabricate or repair history, or use blanket `supabase db push`. No SQL was applied by this documentation review.
 
-The current walk-in migration, `20261205090000_queueease_walkin_priority_request_idempotency.sql`, is a separate local forward migration reported as validated on the isolated `queueease-test` project. It is pending production review/application. This branch update does not apply SQL, alter production settings/data, or establish that its production prerequisites and migration history have been reconciled.
+The current walk-in migration, `20261205153242_queueease_walkin_priority_request_idempotency.sql`, is a separate local forward migration reported as validated on the isolated `queueease-test` project under version `20261205153242`. It is pending production application. This branch update does not apply SQL, alter production settings/data, or establish that its production prerequisites and migration history have been reconciled.
 
 The package is additive in data intent but older baseline files are not all idempotent. “Forward-only” means do not drop/recreate tables or erase records; it does not mean it is safe to execute a historical file twice. Migrations have timestamp dependencies and some use plain CREATE TABLE/FUNCTION/POLICY. Never rerun a file already recorded as applied. Do not apply local-only test seeds to production.
 
@@ -77,7 +77,7 @@ Argument names below are PostgREST named parameters. SQL types are PostgreSQL id
 | staff_check_in_appointment(bigint) | 20261203100000 | staff.checkInAppointment | authenticated; assignment/capability checked; duplicate rejected; queue created only here |
 | staff_advance_department_queue(bigint) | 20261203100000 | staff.callNext | authenticated; active department assignment and queue permission; priority then FIFO |
 | staff_set_department_queue_status(bigint,text) | 20261203100000 | staff.updateQueueStatus | authenticated; queue department assignment and status transition checked |
-| staff_register_walkin(bigint,text,text,text,text,uuid) | 20261205090000 | staff.registerWalkin | authenticated; assigned service department and check-in setting validated; requested category stays separate from Regular queue priority until policy-backed verification; request UUID provides idempotent retry |
+| staff_register_walkin(bigint,text,text,text,text,uuid) | 20261205153242 | staff.registerWalkin | authenticated; assigned service department and check-in setting validated; requested category stays separate from Regular queue priority until policy-backed verification; request UUID provides idempotent retry |
 | public_department_queue_snapshot() | 20261203100000, refined 20261203140000 | publicDisplay.snapshot | anon, authenticated; queue numbers/labels only; no identity/contact/appointment fields |
 | public_queue_snapshot() | Base 20261115154936, refined 20261203150000 | Not called by active adapter; retained compatibility/test RPC | anon, authenticated; legacy-shaped public-safe JSON |
 
