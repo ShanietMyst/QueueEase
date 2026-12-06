@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { supabase, supabaseConfigured } from '../lib/supabase'
 import { createSupabaseAdapters } from '../lib/integration/supabaseAdapters'
 import { classifyAppointmentDate } from '../lib/appointmentAvailability'
@@ -11,6 +11,7 @@ import { userSafeMessage } from '../components/feedbackMessages'
 import { acquireActionLock, hasRequiredText, isValidPasswordConfirmation } from './adminFormValidation'
 import { requiresStaffInvitationPasswordSetup } from './invitationSetup'
 import { summarizeAdminOperations } from './adminReports'
+import { bookingCatalogState, normalizeBookingCatalog } from './bookingCatalog'
 import { activityActionLabel, activityActorLabel, filterActivityRows, formatActivityDate, summarizeActivityDetails } from './activityPresentation'
 import { Badge, Button, Empty, Field, Icon, Panel, PortalLayout, SectionHeading, Table } from './ui'
 import './demo.css'
@@ -20,14 +21,6 @@ const adapters = supabase ? createSupabaseAdapters(supabase) : null
 function errorText(error) {
   if (!error) return ''
   return userSafeMessage(error)
-}
-
-function normalizeCatalog(value) {
-  const data = typeof value === 'string' ? JSON.parse(value) : value || {}
-  return {
-    departments: (data.departments || []).map((item) => ({ id: String(item.id), code: item.code, name: item.name, description: item.description || '' })),
-    services: (data.services || []).map((item) => ({ id: String(item.id), departmentId: String(item.department_id), code: item.code, name: item.name, description: item.description || '' })),
-  }
 }
 
 function toPortalActor(profile) {
@@ -147,12 +140,27 @@ function InvitationPasswordSetup({ email, busy, error, onSubmit }) {
   </section></main>
 }
 
+function PasswordField({ label, value, onChange, autoComplete, minLength, maxLength, required = true, id: suppliedId }) {
+  const generatedId = useId()
+  const id = suppliedId || generatedId
+  const [visible, setVisible] = useState(false)
+  return <div className="password-field field-label">
+    <label htmlFor={id}>{label}</label>
+    <div className="password-input-wrap">
+      <input id={id} required={required} minLength={minLength} maxLength={maxLength} type={visible ? 'text' : 'password'} autoComplete={autoComplete} value={value} onChange={onChange} />
+      <button type="button" className="password-visibility-toggle" aria-label={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`} aria-pressed={visible} aria-controls={id} onClick={() => setVisible((current) => !current)}><Icon name={visible ? 'eyeOff' : 'eye'} size={18} /></button>
+    </div>
+  </div>
+}
+
 function AuthPage({ error, setError, onAuthenticated, notify }) {
   const [registering, setRegistering] = useState(false)
   const [loading, setLoading] = useState(false)
-  const [form, setForm] = useState({ fullName: '', contactNumber: '', email: '', password: '' })
+  const [form, setForm] = useState({ fullName: '', contactNumber: '', email: '', password: '', confirmPassword: '' })
   async function submit(event) {
-    event.preventDefault(); setError(''); setLoading(true)
+    event.preventDefault(); setError('')
+    if (registering && form.password !== form.confirmPassword) { setError('Passwords do not match.'); return }
+    setLoading(true)
     try {
       const response = registering
         ? await adapters.auth.register(form)
@@ -163,7 +171,7 @@ function AuthPage({ error, setError, onAuthenticated, notify }) {
     } catch (submitError) { setError(errorText(submitError)); notify({ type: 'error', title: registering ? 'Registration failed' : 'Sign-in failed', message: errorText(submitError) }) }
     finally { setLoading(false) }
   }
-  return <main className="login-page"><div className="login-top"><a className="brand" href="#"><span className="brand-mark"><Icon name="ticket" /></span><span>queue<span className="brand-accent">ease</span></span></a><Badge tone="green">SUPABASE AUTH</Badge></div><div className="login-layout"><section className="login-intro"><div className="eyebrow"><span className="eyebrow-dot" /> Hospital outpatient services</div><h1>Appointments and queues,<br /><span>all in one place.</span></h1><p>Sign in to your QueueEase account. Access is determined by your authenticated database role.</p><div className="login-assurance"><span><Icon name="shield" /></span><div><strong>Secure account access</strong><small>Patient, staff, and administrator permissions come from the backend profile.</small></div></div></section><section className="login-card"><span className="mini-label">{registering ? 'PATIENT REGISTRATION' : 'QUEUEEASE ACCOUNT'}</span><h2>{registering ? 'Create your patient account' : 'Sign in'}</h2><p>{registering ? 'Use your existing identity details. The database assigns the account role.' : 'Use the email and password for your QueueEase account.'}</p><form className="register-form" onSubmit={submit}>{registering && <><Field label="Full name"><input required minLength="2" value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })} /></Field><Field label="Mobile number"><input required value={form.contactNumber} onChange={(event) => setForm({ ...form, contactNumber: event.target.value })} /></Field></>}<Field label="Email address"><input required type="email" autoComplete="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></Field><Field label="Password"><input required type="password" autoComplete={registering ? 'new-password' : 'current-password'} minLength={registering ? 8 : undefined} value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} /></Field>{error && <p role="alert" className="form-error">{error}</p>}<Button full disabled={loading}>{loading ? 'Please wait...' : registering ? 'Create patient account' : 'Sign in'} <Icon name="arrow" /></Button></form><button className="display-link" onClick={() => { setError(''); setRegistering(!registering) }}>{registering ? 'Back to sign in' : 'Register as a patient'}</button><a className="display-link" href="#/display">Open public queue display</a></section></div></main>
+  return <main className="login-page"><div className="login-top"><a className="brand" href="#"><span className="brand-mark"><Icon name="ticket" /></span><span>queue<span className="brand-accent">ease</span></span></a><Badge tone="green">SUPABASE AUTH</Badge></div><div className="login-layout"><section className="login-intro"><div className="eyebrow"><span className="eyebrow-dot" /> Hospital outpatient services</div><h1>Appointments and queues,<br /><span>all in one place.</span></h1><p>Sign in to your QueueEase account. Access is determined by your authenticated database role.</p><div className="login-assurance"><span><Icon name="shield" /></span><div><strong>Secure account access</strong><small>Patient, staff, and administrator permissions come from the backend profile.</small></div></div></section><section className="login-card"><span className="mini-label">{registering ? 'PATIENT REGISTRATION' : 'QUEUEEASE ACCOUNT'}</span><h2>{registering ? 'Create your patient account' : 'Sign in'}</h2><p>{registering ? 'Use your existing identity details. The database assigns the account role.' : 'Use the email and password for your QueueEase account.'}</p><form className="register-form" onSubmit={submit}>{registering && <><Field label="Full name"><input required minLength="2" value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })} /></Field><Field label="Mobile number"><input required value={form.contactNumber} onChange={(event) => setForm({ ...form, contactNumber: event.target.value })} /></Field></>}<Field label="Email address"><input required type="email" autoComplete="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></Field><PasswordField key={registering ? 'register-password' : 'login-password'} label="Password" minLength={registering ? 8 : undefined} autoComplete={registering ? 'new-password' : 'current-password'} value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />{registering && <PasswordField key="register-confirm-password" label="Confirm password" minLength="8" autoComplete="new-password" value={form.confirmPassword} onChange={(event) => setForm({ ...form, confirmPassword: event.target.value })} />}{registering && form.confirmPassword && form.password !== form.confirmPassword && <p className="form-error" role="alert">Passwords do not match.</p>}{error && <p role="alert" className="form-error">{error}</p>}<Button full disabled={loading || (registering && form.password !== form.confirmPassword)}>{loading ? 'Please wait...' : registering ? 'Create patient account' : 'Sign in'} <Icon name="arrow" /></Button></form><button className="display-link" onClick={() => { setError(''); setRegistering(!registering) }}>{registering ? 'Back to sign in' : 'Register as a patient'}</button><a className="display-link" href="#/display">Open public queue display</a></section></div></main>
 }
 
 function useLiveData(loader, key = '') {
@@ -199,6 +207,7 @@ function PatientLivePortal({ actor, page, setPage, onLogout }) {
   const monthKey = `${month.getUTCFullYear()}-${String(month.getUTCMonth() + 1).padStart(2, '0')}`
   const [catalog, setCatalog] = useState({ departments: [], services: [] })
   const [catalogLoading, setCatalogLoading] = useState(true)
+  const [catalogError, setCatalogError] = useState('')
   const [departmentId, setDepartmentId] = useState('')
   const [serviceId, setServiceId] = useState('')
   const [date, setDate] = useState('')
@@ -238,17 +247,28 @@ function PatientLivePortal({ actor, page, setPage, onLogout }) {
     if (!departmentId || !serviceId) return []
     return adapters.availability.loadAvailability({ departmentId, serviceId, month: monthKey })
   }, `${departmentId}|${serviceId}|${monthKey}`)
-  useEffect(() => {
-    adapters.catalog.loadBookingCatalog().then((result) => {
-      const value = normalizeCatalog(result); setCatalog(value)
+  const loadCatalog = useCallback(async () => {
+    setCatalogLoading(true)
+    setCatalogError('')
+    try {
+      const result = await adapters.catalog.loadBookingCatalog()
+      const value = normalizeBookingCatalog(result)
+      setCatalog(value)
       setDepartmentId((current) => current || value.departments[0]?.id || '')
       setServiceId((current) => current || value.services.find((service) => service.departmentId === value.departments[0]?.id)?.id || '')
-    }).catch((failure) => notify({ type: 'error', title: 'Booking catalog unavailable', message: errorText(failure) })).finally(() => setCatalogLoading(false))
+    } catch (failure) {
+      setCatalogError(errorText(failure))
+      notify({ type: 'error', title: 'Booking catalog unavailable', message: errorText(failure) })
+    } finally {
+      setCatalogLoading(false)
+    }
   }, [notify])
+  useEffect(() => { Promise.resolve().then(loadCatalog) }, [loadCatalog])
   const services = useMemo(() => catalog.services.filter((service) => service.departmentId === departmentId), [catalog, departmentId])
   const schedules = useMemo(() => (availability.data || []).map((row) => ({ ...row, date: row.date || row.serviceDate, startTime: row.timeSlot })), [availability.data])
   const selectedDay = classifyAppointmentDate({ date, schedules, today: manilaDateString() })
   const selectedSlots = selectedDay.slots || []
+  const catalogStatus = bookingCatalogState({ loading: catalogLoading, error: catalogError, catalog })
   async function action(request, successMessage, reload = pageData.reload) {
     const release = acquireActionLock(actionLock)
     if (!release) return false
@@ -264,6 +284,7 @@ function PatientLivePortal({ actor, page, setPage, onLogout }) {
   }
   async function book(event) {
     event.preventDefault()
+    if (catalogStatus !== 'ready') { notify({ type: 'info', title: 'Booking catalog unavailable', message: 'Wait for the active departments and services to load before submitting an appointment request.' }); return }
     const slot = selectedSlots.find((item) => String(item.scheduleId) === String(scheduleId))
     if (!slot) { notify({ type: 'info', title: 'Choose an available time', message: 'Choose a date and time with published remaining capacity.' }); return }
     const departmentName = catalog.departments.find((item) => item.id === departmentId)?.name || 'selected department'
@@ -294,7 +315,7 @@ function PatientLivePortal({ actor, page, setPage, onLogout }) {
   return <PortalLayout role="patient" actor={{ ...actor, name: profile.name }} page={page} setPage={setPage} title={title} subtitle="Your outpatient visits and queue updates in one place." mode="live" onLogout={onLogout}>
     {pageData.loading && <p className="live-status" role="status">Loading your account data...</p>}{pageData.error && <ErrorPanel error={pageData.error} retry={pageData.reload} />}
     {page === 'dashboard' && <div className="page-stack"><SectionHeading eyebrow="PATIENT PORTAL" title={`Good day, ${profile.name.split(' ')[0]}.`} text="Your appointments and notifications are loaded from your authenticated QueueEase account." action={<Button onClick={() => setPage('book')}>Book an appointment</Button>} /><div className="stat-grid"><LiveStat label="Appointments" value={appts.length} /><LiveStat label="Queue records" value={myQueues.length} /><LiveStat label="Unread notifications" value={notesList.filter((item) => !item.is_read).length} /></div><PatientLiveQueueTracker data={liveQueueData.data} loading={liveQueueData.loading} error={liveQueueData.error} offline={!queueOnline} onRefresh={liveQueueData.reload} onBook={() => setPage('book')} appointments={appts} queueRecords={myQueues} departments={catalog.departments} /><Panel title="Upcoming and recent appointments">{appts.length ? <Table headers={['Visit', 'Date', 'Time', 'Status']} rows={appts.slice(0, 5).map((item) => [item.purpose, item.appointment_date || 'Date not available', item.time_slot || 'Time not available', <Badge status={status(item)} />])} /> : !pageData.loading && <Empty title="No appointments" text="Published bookable services will appear on the appointment page." />}</Panel></div>}
-    {page === 'book' && <div className="page-stack"><SectionHeading eyebrow="PLAN YOUR VISIT" title="Book an appointment" text="Availability is loaded from published schedules. Only dates with remaining capacity can be selected." /><form className="booking-form-demo" onSubmit={book}><Panel title="Patient information" subtitle="Details from your authenticated patient profile."><div className="booking-fields-demo"><Field label="Full name"><input readOnly value={profile.name} /></Field><Field label="Mobile number"><input readOnly value={profile.phone || ''} /></Field><Field label="Email address"><input readOnly value={profile.email} /></Field></div></Panel><Panel title="Department and service"><div className="booking-fields-demo"><Field label="Department"><select value={departmentId} onChange={(event) => { setDepartmentId(event.target.value); const first = catalog.services.find((service) => service.departmentId === event.target.value); setServiceId(first?.id || ''); setDate(''); setScheduleId('') }}><option value="">Select department</option>{catalog.departments.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field><Field label="Service"><select value={serviceId} onChange={(event) => { setServiceId(event.target.value); setDate(''); setScheduleId('') }}><option value="">Select service</option>{services.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field></div>{!catalog.departments.length && catalogLoading && <p role="status">Loading the hospital's active bookable catalog...</p>}</Panel><Panel title="Choose a date and time" subtitle="Green dates have remaining capacity; red dates are published but full or disabled; gray dates are unavailable."><AppointmentCalendar month={month} setMonth={(update) => { setMonth(update); setDate(''); setScheduleId('') }} schedules={schedules} loading={availability.loading || !departmentId || !serviceId} selectedDate={date} onSelectDate={(value) => { setDate(value); setScheduleId('') }} />{availability.error && <ErrorPanel error={availability.error} retry={availability.reload} />}{date && <Field label="Available time"><select value={scheduleId} onChange={(event) => setScheduleId(event.target.value)}><option value="">Choose a time</option>{selectedSlots.map((slot) => <option key={slot.scheduleId} value={slot.scheduleId}>{slot.timeSlot} ({slot.remainingCapacity} remaining)</option>)}</select></Field>}</Panel><Panel title="Visit details"><div className="booking-fields-demo"><Field label="Purpose of visit"><input required value={purpose} onChange={(event) => setPurpose(event.target.value)} /></Field><Field label="Additional notes"><textarea rows="3" value={notes} onChange={(event) => setNotes(event.target.value)} /></Field></div><Button disabled={busy || availability.loading || !scheduleId || !purpose.trim()}>{busy ? 'Submitting...' : 'Request appointment'}</Button></Panel></form></div>}
+    {page === 'book' && <div className="page-stack"><SectionHeading eyebrow="PLAN YOUR VISIT" title="Book an appointment" text="Availability is loaded from published schedules. Only dates with remaining capacity can be selected." /><form className="booking-form-demo" onSubmit={book}><Panel title="Patient information" subtitle="Details from your authenticated patient profile."><div className="booking-fields-demo"><Field label="Full name"><input readOnly value={profile.name} /></Field><Field label="Mobile number"><input readOnly value={profile.phone || ''} /></Field><Field label="Email address"><input readOnly value={profile.email} /></Field></div></Panel><Panel title="Department and service"><div className="booking-fields-demo"><Field label="Department"><select value={departmentId} onChange={(event) => { setDepartmentId(event.target.value); const first = catalog.services.find((service) => service.departmentId === event.target.value); setServiceId(first?.id || ''); setDate(''); setScheduleId('') }}><option value="">Select department</option>{catalog.departments.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field><Field label="Service"><select value={serviceId} onChange={(event) => { setServiceId(event.target.value); setDate(''); setScheduleId('') }}><option value="">Select service</option>{services.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field></div>{catalogStatus === 'loading' && <p role="status">Loading the hospital's active bookable catalog...</p>}{catalogStatus === 'error' && <div className="form-error" role="alert"><p>The hospital booking catalog could not be loaded: {catalogError}</p><Button type="button" variant="outline" disabled={catalogLoading} onClick={loadCatalog}>{catalogLoading ? 'Retrying...' : 'Retry loading catalog'}</Button></div>}{catalogStatus === 'empty' && <p role="status">No active departments or bookable services are currently available.</p>}</Panel><Panel title="Choose a date and time" subtitle="Green dates have remaining capacity; red dates are published but full or disabled; gray dates are unavailable."><AppointmentCalendar month={month} setMonth={(update) => { setMonth(update); setDate(''); setScheduleId('') }} schedules={schedules} loading={availability.loading || !departmentId || !serviceId} selectedDate={date} onSelectDate={(value) => { setDate(value); setScheduleId('') }} />{availability.error && <ErrorPanel error={availability.error} retry={availability.reload} />}{date && <Field label="Available time"><select value={scheduleId} onChange={(event) => setScheduleId(event.target.value)}><option value="">Choose a time</option>{selectedSlots.map((slot) => <option key={slot.scheduleId} value={slot.scheduleId}>{slot.timeSlot} ({slot.remainingCapacity} remaining)</option>)}</select></Field>}</Panel><Panel title="Visit details"><div className="booking-fields-demo"><Field label="Purpose of visit"><input required value={purpose} onChange={(event) => setPurpose(event.target.value)} /></Field><Field label="Additional notes"><textarea rows="3" value={notes} onChange={(event) => setNotes(event.target.value)} /></Field></div><Button disabled={busy || catalogStatus !== 'ready' || availability.loading || !scheduleId || !purpose.trim()}>{busy ? 'Submitting...' : 'Request appointment'}</Button></Panel></form></div>}
     {page === 'appointments' && <div className="page-stack"><SectionHeading eyebrow="VISIT HISTORY" title="My appointments" text="Your appointment status and department/service details come from your authenticated account history." />{appts.length ? <Panel><Table headers={['Department','Service','Purpose','Date','Time','Status','Queue','Action']} rows={appts.map((item) => [item.department_name || 'Historical / unassigned', item.service_name || 'Unavailable', item.purpose, item.appointment_date || '-', item.time_slot || '-', <Badge status={status(item)} />, item.queue_number ? `${item.queue_number} - ${item.queue_status}` : '-', ['Pending', 'Confirmed'].includes(item.status) && !item.queue_number ? <button className="text-link danger-link" disabled={busy} onClick={() => confirm({ title: 'Cancel appointment?', message: 'Are you sure you want to cancel this appointment? If the hospital has already started processing it, cancellation may not be possible.', cancelLabel: 'Keep appointment', confirmLabel: 'Yes, cancel appointment', action: () => action(() => adapters.patient.cancelAppointment(item.id), 'Appointment cancelled.') })}>Cancel</button> : '-'])} /></Panel> : !pageData.loading && !pageData.error && <Empty title="No appointments" text="Appointments you book will appear here." />}</div>}
     {page === 'queue' && <div className="page-stack"><SectionHeading eyebrow="MY LIVE QUEUE" title="Track my queue" text="Your queue cards only include check-ins connected to your authenticated appointments. No wait-time estimate is shown." /><PatientLiveQueueTracker data={liveQueueData.data} loading={liveQueueData.loading} error={liveQueueData.error} offline={!queueOnline} onRefresh={liveQueueData.reload} onBook={() => setPage('book')} appointments={appts} queueRecords={myQueues} departments={catalog.departments} /></div>}
     {page === 'notifications' && <div className="page-stack"><SectionHeading eyebrow="UPDATES" title="Notifications" text="Notifications available to your account." />{notesList.length ? <Panel><Table headers={['Update', 'Message', 'Received', '']} rows={notesList.map((item) => [item.title, item.message, new Date(item.created_at).toLocaleString(), item.is_read ? 'Read' : <button className="text-link" disabled={busy} onClick={() => action(() => adapters.patient.markNotificationRead(item.id), 'Notification marked read.')}>Mark read</button>])} /></Panel> : !pageData.loading && <Empty title="No notifications" text="Account notifications will appear here." />}</div>}

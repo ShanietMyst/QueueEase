@@ -14,6 +14,7 @@ export function userSafeMessage(error) {
   if (!message) return 'The request could not be completed. Please try again.'
   const checkinCode = Object.keys(CHECKIN_ERRORS).find((code) => message.includes(code))
   if (checkinCode) return CHECKIN_ERRORS[checkinCode]
+  if (message.includes('ACTIVE_STAFF_REQUIRED')) return 'This operation requires an active staff account. Sign in again or contact an administrator.'
   if (INTERNAL_ERROR.test(message)) {
     if (/permission denied|row-level security|not authorized|forbidden/i.test(message)) return 'You do not have permission to perform this action.'
     return 'The service could not complete this request. Please try again or contact the hospital administrator.'

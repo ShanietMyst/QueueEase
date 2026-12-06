@@ -20,6 +20,15 @@ function fakeClient(reply = { data: [], error: null }, tableReply = { data: [], 
 }
 
 describe('Supabase adapter boundary', () => {
+  it('loads the production patient catalog through its existing RPC', async () => {
+    const catalog = { departments: [{ id: 4, name: 'Dental' }], services: [{ id: 8, department_id: 4, name: 'Consultation' }] }
+    const client = fakeClient({ data: catalog, error: null })
+    const adapter = createSupabaseAdapters(client)
+
+    await expect(adapter.catalog.loadBookingCatalog()).resolves.toEqual(catalog)
+    expect(client.rpc).toHaveBeenCalledWith('get_patient_booking_catalog')
+  })
+
   it('maps only the published calendar response to frontend availability', async () => {
     const client = fakeClient({ data: [{ schedule_id: 12, service_date: '2027-02-03', time_slot: '09:00', capacity: 3, booked: 2, remaining: 1, is_available: true, is_published: true, period_published: true, is_open: true }], error: null })
     const adapter = createSupabaseAdapters(client)

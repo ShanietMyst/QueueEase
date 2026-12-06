@@ -43,16 +43,21 @@ export function classifyAppointmentDate({ date, schedules = [], today = manilaDa
   const dateSchedules = schedules.filter((schedule) => schedule.date === date)
   const publishedOpen = dateSchedules
     .filter((schedule) => schedule.date === date && isSchedulePublishedForDate(schedule, date, now))
-  const eligible = publishedOpen
-    .filter((schedule) => schedule.isEnabled === true)
+  const publishedEnabled = publishedOpen
+    .filter((schedule) => hasScheduleId(schedule.scheduleId) && schedule.isEnabled === true)
+  const hasUnverifiedEnabledSlot = publishedEnabled.some((schedule) => !hasCapacityData(schedule))
+  const eligible = publishedEnabled
+    .filter(hasCapacityData)
     .map((schedule) => ({ ...schedule, remainingCapacity: getRemainingCapacityForSlot(schedule) }))
-  const explicitlyDisabled = publishedOpen.some((schedule) => schedule.isEnabled === false)
+  const explicitlyDisabled = publishedOpen.some((schedule) => hasScheduleId(schedule.scheduleId) && schedule.isEnabled === false)
 
   if (eligible.some((schedule) => schedule.remainingCapacity > 0)) {
-    return { status: 'available', reason: 'remaining_capacity', slots: eligible }
+    return { status: 'available', reason: 'remaining_capacity', slots: eligible.filter((schedule) => schedule.remainingCapacity > 0) }
   }
-  if (eligible.length) return { status: 'full', reason: 'capacity_full', slots: [] }
-  if (explicitlyDisabled) return { status: 'full', reason: 'administrator_disabled', slots: [] }
+  if (!hasUnverifiedEnabledSlot && eligible.length && eligible.every((schedule) => (
+    hasKnownRemainingCapacity(schedule) && schedule.remainingCapacity === 0
+  ))) return { status: 'full', reason: 'capacity_full', slots: [] }
+  if (!hasUnverifiedEnabledSlot && explicitlyDisabled) return { status: 'full', reason: 'administrator_disabled', slots: [] }
   if (dateSchedules.some((schedule) => schedule.isPublished === false)) {
     return { status: 'unavailable', reason: 'schedule_unpublished', slots: [] }
   }
@@ -66,19 +71,83 @@ export function classifyAppointmentDate({ date, schedules = [], today = manilaDa
 }
 
 export function getRemainingCapacityForSlot(schedule) {
-  const capacity = Math.max(0, Number(schedule.capacity) || 0)
-  const reserved = Number.isFinite(Number(schedule.reservedCount))
-    ? Math.max(0, Number(schedule.reservedCount))
-    : (schedule.appointments || []).filter((appointment) => APPOINTMENT_CAPACITY_STATUSES.includes(appointment.status)).length
+  if (Object.hasOwn(schedule, 'remainingCapacity')) {
+    if (isFixtureSchedule(schedule)) {
+      const capacity = parseNonnegativeInteger(schedule.capacity)
+      const remaining = parseNonnegativeInteger(schedule.remainingCapacity)
+      return capacity != null && remaining != null && remaining <= capacity ? remaining : 0
+    }
+    return getValidatedBackendCapacity(schedule)?.remaining ?? 0
+  }
+
+  const capacity = parseNonnegativeInteger(schedule.capacity)
+  if (capacity == null) return 0
+  const reserved = schedule.reservedCount != null
+    ? parseNonnegativeInteger(schedule.reservedCount)
+    : Array.isArray(schedule.appointments)
+      ? schedule.appointments.filter((appointment) => APPOINTMENT_CAPACITY_STATUSES.includes(appointment.status)).length
+      : null
+  if (reserved == null) return 0
+  if (reserved > capacity) return 0
   return Math.max(0, capacity - reserved)
 }
 
 export function getEligibleSlotsForDate({ date, schedules = [], today = manilaDateString(), now = new Date() }) {
   if (!isDateKey(date) || date < today) return []
   return schedules
-    .filter((schedule) => schedule.date === date && isScheduleEligible(schedule, date, now))
+    .filter((schedule) => schedule.date === date
+      && hasScheduleId(schedule.scheduleId)
+      && hasCapacityData(schedule)
+      && isScheduleEligible(schedule, date, now))
     .map((schedule) => ({ ...schedule, remainingCapacity: getRemainingCapacityForSlot(schedule) }))
+    .filter((schedule) => schedule.remainingCapacity > 0)
     .sort((left, right) => String(left.startTime || '').localeCompare(String(right.startTime || '')))
+}
+
+function hasKnownRemainingCapacity(schedule) {
+  if (!Object.hasOwn(schedule, 'remainingCapacity')) return false
+  if (isFixtureSchedule(schedule)) {
+    const capacity = parseNonnegativeInteger(schedule.capacity)
+    const remaining = parseNonnegativeInteger(schedule.remainingCapacity)
+    return capacity != null && remaining != null && remaining <= capacity
+  }
+  return getValidatedBackendCapacity(schedule) != null
+}
+
+function hasCapacityData(schedule) {
+  if (Object.hasOwn(schedule, 'remainingCapacity')) return hasKnownRemainingCapacity(schedule)
+  return isFixtureSchedule(schedule)
+    && parseNonnegativeInteger(schedule.capacity) != null
+}
+
+function getValidatedBackendCapacity(schedule) {
+  if (!Object.hasOwn(schedule, 'capacity')
+    || !Object.hasOwn(schedule, 'reservedCount')
+    || !Object.hasOwn(schedule, 'remainingCapacity')) return null
+
+  const capacity = parseNonnegativeInteger(schedule.capacity)
+  const booked = parseNonnegativeInteger(schedule.reservedCount)
+  const remaining = parseNonnegativeInteger(schedule.remainingCapacity)
+  if (capacity == null || booked == null || remaining == null
+    || booked > capacity || remaining > capacity || remaining !== capacity - booked) return null
+  return { capacity, booked, remaining }
+}
+
+function isFixtureSchedule(schedule) {
+  return Array.isArray(schedule.appointments) && !Object.hasOwn(schedule, 'reservedCount')
+}
+
+function parseNonnegativeInteger(value) {
+  if (typeof value === 'number') return Number.isSafeInteger(value) && value >= 0 ? value : null
+  if (typeof value === 'string' && /^(0|[1-9]\d*)$/.test(value)) {
+    const parsed = Number(value)
+    return Number.isSafeInteger(parsed) ? parsed : null
+  }
+  return null
+}
+
+function hasScheduleId(scheduleId) {
+  return scheduleId != null && String(scheduleId).trim() !== ''
 }
 
 export function createCalendarTestFixtures({ today = manilaDateString(), now = new Date() } = {}) {

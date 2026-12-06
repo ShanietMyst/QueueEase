@@ -28,8 +28,10 @@ describe('appointment calendar availability rules', () => {
     const result = classifyAppointmentDate({ date: day(2), schedules: fixtures.schedules, today, now })
     expect(result.status).toBe('available')
     expect(result.reason).toBe('remaining_capacity')
-    expect(result.slots).toHaveLength(2)
-    expect(result.slots.map((slot) => slot.remainingCapacity)).toEqual([0, 2])
+    expect(result.slots).toHaveLength(1)
+    expect(result.slots.map((slot) => slot.remainingCapacity)).toEqual([2])
+    expect(getEligibleSlotsForDate({ date: day(2), schedules: fixtures.schedules, today, now }).map((slot) => slot.scheduleId))
+      .toEqual(['fixture-green-open-slot'])
   })
 
   it('marks a date red when all published eligible slots are full', () => {
@@ -44,6 +46,20 @@ describe('appointment calendar availability rules', () => {
     const result = classifyAppointmentDate({ date: day(5), schedules: [byId('fixture-red-disabled')], today, now })
     expect(result).toEqual({ status: 'full', reason: 'administrator_disabled', slots: [] })
     expect(getEligibleSlotsForDate({ date: day(5), schedules: [byId('fixture-red-disabled')], today, now })).toEqual([])
+  })
+
+  it('exposes only published, open, enabled schedules as slots on a genuinely bookable date', () => {
+    const bookable = byId('fixture-green-open-slot')
+    const rows = [
+      bookable,
+      { ...byId('fixture-gray-unpublished'), date: bookable.date },
+      { ...byId('fixture-gray-period-closed'), date: bookable.date },
+      { ...byId('fixture-red-disabled'), date: bookable.date },
+    ]
+
+    expect(classifyAppointmentDate({ date: bookable.date, schedules: rows, today, now }).status).toBe('available')
+    expect(getEligibleSlotsForDate({ date: bookable.date, schedules: rows, today, now }).map((slot) => slot.scheduleId))
+      .toEqual(['fixture-green-open-slot'])
   })
 
   it('fails closed for a published schedule with unknown enabled state', () => {
@@ -113,9 +129,103 @@ describe('appointment calendar availability rules', () => {
     expect(getRemainingCapacityForSlot({ capacity: 10, reservedCount: 7 })).toBe(3)
   })
 
+  it('does not infer capacity or availability when backend capacity fields are missing', () => {
+    const missingCapacity = { ...byId('fixture-green-open-slot'), capacity: null, remainingCapacity: null }
+    expect(classifyAppointmentDate({ date: missingCapacity.date, schedules: [missingCapacity], today, now })).toEqual({
+      status: 'unavailable',
+      reason: 'unavailable',
+      slots: [],
+    })
+  })
+
+  it('does not label a date full when another enabled schedule has unknown capacity', () => {
+    const full = byId('fixture-green-full-slot')
+    const unknown = { ...byId('fixture-green-open-slot'), capacity: null, remainingCapacity: null }
+    expect(classifyAppointmentDate({ date: day(2), schedules: [full, unknown], today, now })).toEqual({
+      status: 'unavailable',
+      reason: 'unavailable',
+      slots: [],
+    })
+  })
+
+  it('requires consistent integer capacity, booked, and remaining values from backend rows', () => {
+    const date = day(12)
+    const backendRow = (capacityFields) => ({
+      scheduleId: '9007199254740993',
+      date,
+      timeSlot: '09:00',
+      isPublished: true,
+      isEnabled: true,
+      bookingPeriod: { isPublished: true, isOpen: true, startDate: `${fixtures.month}-01`, endDate: `${fixtures.month}-28` },
+      ...capacityFields,
+    })
+    const validPartial = backendRow({ capacity: 3, reservedCount: 2, remainingCapacity: 1 })
+    const validFull = backendRow({ capacity: 3, reservedCount: 3, remainingCapacity: 0 })
+
+    expect(classifyAppointmentDate({ date, schedules: [validPartial], today, now }).status).toBe('available')
+    expect(getEligibleSlotsForDate({ date, schedules: [validPartial], today, now })).toMatchObject([
+      { scheduleId: '9007199254740993', remainingCapacity: 1 },
+    ])
+    expect(classifyAppointmentDate({ date, schedules: [validFull], today, now })).toMatchObject({
+      status: 'full',
+      reason: 'capacity_full',
+    })
+
+    const invalidRows = [
+      backendRow({ capacity: 3, reservedCount: 0, remainingCapacity: 1 }),
+      backendRow({ capacity: 3, reservedCount: 0, remainingCapacity: 4 }),
+      backendRow({ capacity: 3, reservedCount: 4, remainingCapacity: -1 }),
+      backendRow({ capacity: 3, remainingCapacity: 3 }),
+      backendRow({ capacity: '', reservedCount: '', remainingCapacity: '' }),
+      backendRow({ capacity: 3, reservedCount: 1.5, remainingCapacity: 1.5 }),
+      backendRow({ capacity: 3, reservedCount: 0, remainingCapacity: Number.POSITIVE_INFINITY }),
+      backendRow({ capacity: 3, reservedCount: -1, remainingCapacity: 4 }),
+    ]
+
+    for (const row of invalidRows) {
+      expect(classifyAppointmentDate({ date, schedules: [row], today, now }).status).toBe('unavailable')
+      expect(getEligibleSlotsForDate({ date, schedules: [row], today, now })).toEqual([])
+    }
+  })
+
+  it('never treats a state-only null schedule row as a slot', () => {
+    const stateOnly = {
+      scheduleId: null,
+      date: day(2),
+      timeSlot: '09:00',
+      capacity: 10,
+      reservedCount: 0,
+      remainingCapacity: 10,
+      isPublished: true,
+      isEnabled: true,
+      bookingPeriod: { isPublished: true, isOpen: true, startDate: `${fixtures.month}-01`, endDate: `${fixtures.month}-28` },
+    }
+    expect(classifyAppointmentDate({ date: day(2), schedules: [stateOnly], today, now })).toEqual({
+      status: 'unavailable',
+      reason: 'unavailable',
+      slots: [],
+    })
+    expect(getEligibleSlotsForDate({ date: day(2), schedules: [stateOnly], today, now })).toEqual([])
+  })
+
+  it('keeps a genuinely available date green alongside a neutral state-only row', () => {
+    const openSlot = byId('fixture-green-open-slot')
+    const stateOnly = {
+      scheduleId: null,
+      date: day(2),
+      isPublished: false,
+      isEnabled: null,
+      bookingPeriod: { isPublished: true, isOpen: true, startDate: `${fixtures.month}-01`, endDate: `${fixtures.month}-28` },
+    }
+    const result = classifyAppointmentDate({ date: day(2), schedules: [stateOnly, openSlot], today, now })
+    expect(result.status).toBe('available')
+    expect(result.slots.map((slot) => slot.scheduleId)).toContain(openSlot.scheduleId)
+    expect(result.slots.map((slot) => slot.scheduleId)).not.toContain(null)
+  })
+
   it('returns only eligible slots for a green date and orders them by start time', () => {
     const slots = getEligibleSlotsForDate({ date: day(2), schedules: fixtures.schedules, today, now })
-    expect(slots.map((slot) => slot.scheduleId)).toEqual(['fixture-green-full-slot', 'fixture-green-open-slot'])
+    expect(slots.map((slot) => slot.scheduleId)).toEqual(['fixture-green-open-slot'])
   })
 
   it('uses Manila business date for the default today boundary', () => {

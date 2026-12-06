@@ -27,6 +27,10 @@ describe('feedback message safety and action guard', () => {
     }
   })
 
+  it('explains when a staff account is inactive or unavailable', () => {
+    expect(userSafeMessage({ message: 'ACTIVE_STAFF_REQUIRED' })).toContain('active staff account')
+  })
+
   it('runs a confirmation action once while the first request is pending', async () => {
     const lock = { current: false }
     let finish
